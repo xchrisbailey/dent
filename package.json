@@ -7,7 +7,7 @@
     "dev": "bun run src/server/main.ts",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
-    "test:tear": "bunx tear test test/accounts.tear.ts --runs 100"
+    "test:tear": "bunx tear test test/accounts.tear.ts test/bank-sync.tear.ts --runs 100"
   },
   "dependencies": {
     "@effect/platform-bun": "^4.2.1",

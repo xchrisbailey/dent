@@ -14,6 +14,7 @@ import { ApiClient, type ApiClientShape } from "../src/ui/ApiClient.ts";
 import { DentApp, DentCommandsLive } from "../src/ui/DentApp.ts";
 import { makeDefaultBudgetApiStub } from "./helpers/budgetApiStub.ts";
 import { makeDefaultDebtApiStub } from "./helpers/debtApiStub.ts";
+import { makeDefaultSyncApiStub } from "./helpers/syncApiStub.ts";
 
 function makeInMemoryApiClient(seed?: {
   accounts?: Account[];
@@ -178,6 +179,7 @@ function makeInMemoryApiClient(seed?: {
     importOfx: () => Effect.fail(new Error("Not implemented in seed")),
     ...makeDefaultBudgetApiStub(),
     ...makeDefaultDebtApiStub(),
+    ...makeDefaultSyncApiStub(),
   };
 }
 

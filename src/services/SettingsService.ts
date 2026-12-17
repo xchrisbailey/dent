@@ -9,6 +9,22 @@ export interface AppConfigValues {
   readonly backupRetentionCount?: number;
   readonly rpId?: string;
   readonly origin?: string;
+  readonly encryptionKey?: string;
+  readonly tellerCertPath?: string;
+  readonly tellerKeyPath?: string;
+  readonly tellerAppId?: string;
+  readonly tellerEnv?: string;
+  readonly tellerApiUrl?: string;
+}
+
+export interface BankSyncConfigValues {
+  readonly encryptionKey: string | undefined;
+  readonly tellerCertPath: string | undefined;
+  readonly tellerKeyPath: string | undefined;
+  readonly tellerAppId: string | undefined;
+  readonly tellerEnv: string;
+  readonly tellerApiUrl: string | undefined;
+  readonly tellerConfigured: boolean;
 }
 
 function parseRetentionCount(raw: string | undefined): number {
@@ -33,6 +49,12 @@ export class AppConfig extends Context.Service<AppConfig, AppConfigValues>()(
     ),
     rpId: process.env.DENT_RP_ID,
     origin: process.env.DENT_ORIGIN,
+    encryptionKey: process.env.DENT_ENCRYPTION_KEY,
+    tellerCertPath: process.env.DENT_TELLER_CERT_PATH,
+    tellerKeyPath: process.env.DENT_TELLER_KEY_PATH,
+    tellerAppId: process.env.DENT_TELLER_APP_ID,
+    tellerEnv: process.env.DENT_TELLER_ENV ?? "sandbox",
+    tellerApiUrl: process.env.DENT_TELLER_API_URL,
   }));
 
   static readonly make = (values: AppConfigValues) =>
@@ -58,6 +80,7 @@ export class SettingsService extends Context.Service<
       readonly rpId: string | undefined;
       readonly origin: string | undefined;
     }>;
+    readonly getBankSyncConfig: () => Effect.Effect<BankSyncConfigValues>;
   }
 >()("SettingsService") {
   static readonly layer = Layer.effect(
@@ -122,12 +145,32 @@ export class SettingsService extends Context.Service<
           origin: config.origin,
         });
 
+      const getBankSyncConfig = (): Effect.Effect<BankSyncConfigValues> => {
+        const hasEncryptionKey = Boolean(config.encryptionKey?.trim());
+        const hasMtls =
+          Boolean(config.tellerCertPath?.trim()) &&
+          Boolean(config.tellerKeyPath?.trim());
+        const isLocalHttp = Boolean(
+          config.tellerApiUrl?.trim().startsWith("http://"),
+        );
+        return Effect.succeed({
+          encryptionKey: config.encryptionKey,
+          tellerCertPath: config.tellerCertPath,
+          tellerKeyPath: config.tellerKeyPath,
+          tellerAppId: config.tellerAppId,
+          tellerEnv: config.tellerEnv?.trim() || "sandbox",
+          tellerApiUrl: config.tellerApiUrl,
+          tellerConfigured: hasEncryptionKey && (hasMtls || isLocalHttp),
+        });
+      };
+
       return SettingsService.of({
         isPasskeyAuthEnabled,
         setPasskeyAuthEnabled,
         getSessionSecret,
         getBackupConfig,
         getWebAuthnOverrides,
+        getBankSyncConfig,
       });
     }),
   );

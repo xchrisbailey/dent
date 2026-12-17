@@ -187,6 +187,30 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
        )`,
     ],
   },
+  {
+    id: 9,
+    name: "009_bank_sync_and_enrollments",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS bank_enrollments (
+        id TEXT PRIMARY KEY,
+        provider TEXT NOT NULL,
+        institution_name TEXT NOT NULL,
+        encrypted_access_token TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'relink_required', 'error')),
+        last_error TEXT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `ALTER TABLE accounts ADD COLUMN enrollment_id TEXT NULL REFERENCES bank_enrollments(id) ON DELETE SET NULL`,
+      `ALTER TABLE accounts ADD COLUMN provider_account_id TEXT NULL`,
+      `ALTER TABLE accounts ADD COLUMN last_synced_at TEXT NULL`,
+      `ALTER TABLE accounts ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'idle' CHECK (sync_status IN ('idle', 'syncing', 'ok', 'error', 'relink_required'))`,
+      `ALTER TABLE accounts ADD COLUMN sync_error TEXT NULL`,
+      `ALTER TABLE accounts ADD COLUMN sync_cursor TEXT NULL`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_accounts_enrollment_provider_account ON accounts(enrollment_id, provider_account_id) WHERE provider_account_id IS NOT NULL`,
+      `ALTER TABLE transactions ADD COLUMN pending INTEGER NOT NULL DEFAULT 0`,
+    ],
+  },
 ];
 
 export const runMigrations = Effect.gen(function* () {

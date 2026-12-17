@@ -235,7 +235,7 @@ export class BudgetService extends Context.Service<
             WHERE month = ${validMonth}
           `;
           const txRows = yield* sql<TransactionRow>`
-            SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
+            SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, pending, created_at
             FROM transactions
             WHERE substr(date, 1, 7) = ${validMonth}
             ORDER BY date DESC, created_at DESC, rowid DESC

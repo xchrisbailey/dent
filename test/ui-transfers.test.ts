@@ -19,6 +19,7 @@ import { ApiClient, type ApiClientShape } from "../src/ui/ApiClient.ts";
 import { DentApp, DentCommandsLive } from "../src/ui/DentApp.ts";
 import { makeDefaultBudgetApiStub } from "./helpers/budgetApiStub.ts";
 import { makeDefaultDebtApiStub } from "./helpers/debtApiStub.ts";
+import { makeDefaultSyncApiStub } from "./helpers/syncApiStub.ts";
 
 export function makeTransfersUiApiClient(seed?: {
   accounts?: Account[];
@@ -282,6 +283,7 @@ export function makeTransfersUiApiClient(seed?: {
     runBackup: () => Effect.fail(new Error("Unused")),
     ...makeDefaultBudgetApiStub(),
     ...makeDefaultDebtApiStub(),
+    ...makeDefaultSyncApiStub(),
   };
 }
 

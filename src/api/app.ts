@@ -12,6 +12,8 @@ import {
   WebAuthnVerifier,
 } from "../services/AuthService.ts";
 import { BackupService } from "../services/BackupService.ts";
+import type { BankSyncProvider } from "../services/BankSyncProvider.ts";
+import { BankSyncService } from "../services/BankSyncService.ts";
 import { BudgetService } from "../services/BudgetService.ts";
 import { CategoryService } from "../services/CategoryService.ts";
 import { DebtService } from "../services/DebtService.ts";
@@ -22,6 +24,7 @@ import {
   type AppConfigValues,
   SettingsService,
 } from "../services/SettingsService.ts";
+import { TellerBankSyncProviderLive } from "../services/TellerBankSyncProvider.ts";
 import { TransactionService } from "../services/TransactionService.ts";
 import { TransferService } from "../services/TransferService.ts";
 import { DentApi } from "./DentApi.ts";
@@ -35,6 +38,7 @@ import {
   ImportsHandlersLive,
   RulesHandlersLive,
   SettingsHandlersLive,
+  SyncHandlersLive,
   SystemHandlersLive,
   TransactionsHandlersLive,
   TransfersHandlersLive,
@@ -43,6 +47,8 @@ import {
 export interface ApiLayerOptions {
   readonly config?: AppConfigValues;
   readonly webAuthnVerifier?: Layer.Layer<WebAuthnVerifier>;
+  readonly bankSyncProvider?: Layer.Layer<BankSyncProvider>;
+  readonly bankSyncService?: Layer.Layer<BankSyncService>;
 }
 
 const PUBLIC_ASSET_AND_LOGIN_PATHS = new Set([
@@ -139,6 +145,16 @@ export function makeApiLayer(options?: ApiLayerOptions) {
   const ImportLive = ImportService.layer.pipe(
     Layer.provideMerge(RuleLive),
   );
+  const ProviderLive = (
+    options?.bankSyncProvider ?? TellerBankSyncProviderLive
+  ).pipe(Layer.provide(ConfigLive));
+  const BankSyncLive =
+    options?.bankSyncService ??
+    BankSyncService.layer.pipe(
+      Layer.provideMerge(ProviderLive),
+      Layer.provideMerge(RuleLive),
+      Layer.provideMerge(SettingsLive),
+    );
   const ServicesLive = Layer.mergeAll(
     AccountLive,
     TransactionLive,
@@ -149,6 +165,7 @@ export function makeApiLayer(options?: ApiLayerOptions) {
     SettingsLive,
     AuthLive,
     BackupLive,
+    BankSyncLive,
   );
   const HandlersLive = Layer.mergeAll(
     SystemHandlersLive,
@@ -163,6 +180,7 @@ export function makeApiLayer(options?: ApiLayerOptions) {
     ImportsHandlersLive,
     BudgetsHandlersLive,
     DebtsHandlersLive,
+    SyncHandlersLive,
   );
 
   const ApiRoutesLive = HttpApiBuilder.layer(DentApi).pipe(

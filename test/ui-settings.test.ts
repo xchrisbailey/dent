@@ -17,6 +17,7 @@ import {
 } from "../src/ui/PasskeyBrowser.ts";
 import { makeDefaultBudgetApiStub } from "./helpers/budgetApiStub.ts";
 import { makeDefaultDebtApiStub } from "./helpers/debtApiStub.ts";
+import { makeDefaultSyncApiStub } from "./helpers/syncApiStub.ts";
 
 function makeStubApiClient(options?: {
   passkeyAuthEnabled?: boolean;
@@ -159,6 +160,7 @@ function makeStubApiClient(options?: {
       }),
     ...makeDefaultBudgetApiStub(),
     ...makeDefaultDebtApiStub(),
+    ...makeDefaultSyncApiStub(),
   };
 
   return { client, navigations };

@@ -9,6 +9,7 @@ import {
   SESSION_COOKIE_NAME,
 } from "../services/AuthService.ts";
 import { BackupService } from "../services/BackupService.ts";
+import { BankSyncService } from "../services/BankSyncService.ts";
 import { BudgetService } from "../services/BudgetService.ts";
 import { CategoryService } from "../services/CategoryService.ts";
 import { DebtService } from "../services/DebtService.ts";
@@ -468,6 +469,37 @@ export const DebtsHandlersLive = HttpApiBuilder.group(
         Effect.gen(function* () {
           const debts = yield* DebtService;
           return yield* orDieOnSqlError(debts.getPayoffPlan(query));
+        }),
+      ),
+);
+
+export const SyncHandlersLive = HttpApiBuilder.group(
+  DentApi,
+  "sync",
+  (handlers) =>
+    handlers
+      .handle("status", () =>
+        Effect.gen(function* () {
+          const sync = yield* BankSyncService;
+          return yield* orDieOnSqlError(sync.getStatus());
+        }),
+      )
+      .handle("enrollTeller", ({ payload }) =>
+        Effect.gen(function* () {
+          const sync = yield* BankSyncService;
+          return yield* orDieOnSqlError(sync.enrollTeller(payload));
+        }),
+      )
+      .handle("runAll", () =>
+        Effect.gen(function* () {
+          const sync = yield* BankSyncService;
+          return yield* orDieOnSqlError(sync.syncAll());
+        }),
+      )
+      .handle("syncAccount", ({ params }) =>
+        Effect.gen(function* () {
+          const sync = yield* BankSyncService;
+          return yield* orDieOnSqlError(sync.syncAccount(params.accountId));
         }),
       ),
 );

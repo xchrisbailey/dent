@@ -196,7 +196,7 @@ export class ImportService extends Context.Service<
 
                 const insertedJson = JSON.stringify(insertedIds);
                 const insertedRows = yield* sql<TransactionRow>`
-                  SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
+                  SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, pending, created_at
                   FROM transactions
                   WHERE id IN (SELECT value FROM json_each(${insertedJson}))
                   ORDER BY date DESC, created_at DESC, rowid DESC

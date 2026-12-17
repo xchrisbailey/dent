@@ -61,6 +61,7 @@ export const Transaction = Schema.Struct({
   kindUserModified: Schema.Boolean,
   linkedTransferId: Schema.NullOr(Schema.String),
   transferCandidateId: Schema.NullOr(Schema.String),
+  pending: Schema.optional(Schema.Boolean),
   createdAt: Schema.String,
 });
 export type Transaction = typeof Transaction.Type;
@@ -651,3 +652,100 @@ export const MarkDebtPaidInput = Schema.Struct({
   month: Schema.optional(Schema.String),
 });
 export type MarkDebtPaidInput = typeof MarkDebtPaidInput.Type;
+
+export const EnrollmentStatus = Schema.Literals([
+  "active",
+  "relink_required",
+  "error",
+]);
+export type EnrollmentStatus = typeof EnrollmentStatus.Type;
+
+export const AccountSyncStatus = Schema.Literals([
+  "idle",
+  "syncing",
+  "ok",
+  "error",
+  "relink_required",
+]);
+export type AccountSyncStatus = typeof AccountSyncStatus.Type;
+
+export const BankEnrollment = Schema.Struct({
+  id: Schema.String,
+  provider: Schema.String,
+  institutionName: Schema.String,
+  status: EnrollmentStatus,
+  lastError: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+});
+export type BankEnrollment = typeof BankEnrollment.Type;
+
+export const SyncedAccountStatus = Schema.Struct({
+  accountId: Schema.String,
+  accountName: Schema.String,
+  type: AccountType,
+  source: AccountSource,
+  enrollmentId: Schema.NullOr(Schema.String),
+  providerAccountId: Schema.NullOr(Schema.String),
+  lastSyncedAt: Schema.NullOr(Schema.String),
+  syncStatus: AccountSyncStatus,
+  syncError: Schema.NullOr(Schema.String),
+});
+export type SyncedAccountStatus = typeof SyncedAccountStatus.Type;
+
+export const SyncStatus = Schema.Struct({
+  tellerConfigured: Schema.Boolean,
+  tellerAppId: Schema.NullOr(Schema.String),
+  tellerEnv: Schema.String,
+  enrollments: Schema.Array(BankEnrollment),
+  accounts: Schema.Array(SyncedAccountStatus),
+});
+export type SyncStatus = typeof SyncStatus.Type;
+
+export const EnrollTellerInput = Schema.Struct({
+  accessToken: Schema.String,
+  institutionName: Schema.optional(Schema.String),
+  enrollmentId: Schema.optional(Schema.String),
+});
+export type EnrollTellerInput = typeof EnrollTellerInput.Type;
+
+export const AccountSyncResult = Schema.Struct({
+  accountId: Schema.String,
+  addedCount: Schema.Int,
+  updatedCount: Schema.Int,
+  skippedCount: Schema.Int,
+  balanceCents: Cents,
+  syncStatus: AccountSyncStatus,
+  syncError: Schema.NullOr(Schema.String),
+  lastSyncedAt: Schema.NullOr(Schema.String),
+});
+export type AccountSyncResult = typeof AccountSyncResult.Type;
+
+export const SyncRunResult = Schema.Struct({
+  syncedAccounts: Schema.Int,
+  failedAccounts: Schema.Int,
+  results: Schema.Array(AccountSyncResult),
+});
+export type SyncRunResult = typeof SyncRunResult.Type;
+
+export const EnrollTellerResult = Schema.Struct({
+  enrollment: BankEnrollment,
+  accounts: Schema.Array(Account),
+  syncResult: SyncRunResult,
+});
+export type EnrollTellerResult = typeof EnrollTellerResult.Type;
+
+export class EnrollmentExpiredError extends Schema.TaggedError<EnrollmentExpiredError>()(
+  "EnrollmentExpiredError",
+  { message: Schema.String },
+) {}
+
+export class BankSyncProviderError extends Schema.TaggedError<BankSyncProviderError>()(
+  "BankSyncProviderError",
+  { message: Schema.String },
+) {}
+
+export class BankSyncConfigError extends Schema.TaggedError<BankSyncConfigError>()(
+  "BankSyncConfigError",
+  { message: Schema.String },
+) {}

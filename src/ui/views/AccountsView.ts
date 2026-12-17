@@ -1,5 +1,6 @@
 import type { Html } from "effect/ui/html";
 import { formatCents } from "../../domain/money.ts";
+import type { SyncedAccountStatus } from "../../domain/schemas.ts";
 import { Message, type Model } from "../model.ts";
 import {
   ACCOUNT_TYPE_OPTIONS,
@@ -9,14 +10,59 @@ import {
   renderTransactionRow,
 } from "./shared.ts";
 
+function renderAccountSyncBadge(
+  h: Html.H<Message>,
+  syncInfo: SyncedAccountStatus | undefined,
+  isSyncing: boolean,
+) {
+  if (!syncInfo || !syncInfo.enrollmentId) {
+    return "";
+  }
+  const status = isSyncing ? "syncing" : syncInfo.syncStatus;
+  switch (status) {
+    case "syncing":
+      return h.span.class("badge badge-warning").children("Syncing...");
+    case "ok":
+      return h.span.class("badge badge-active").children("Synced");
+    case "relink_required":
+      return h.span.class("badge badge-error").children("Re-link required");
+    case "error":
+      return h.span.class("badge badge-error").children("Sync error");
+    case "idle":
+      return h.span.class("badge").children("Ready to sync");
+  }
+}
+
 export function renderAccountsView(h: Html.H<Message>, model: Model) {
   const selectedAccount =
     model.accounts.find((a) => a.id === model.selectedAccountId) ?? null;
+  const syncByAccountId = new Map(
+    (model.syncStatus?.accounts ?? []).map((s) => [s.accountId, s]),
+  );
+  const hasSyncedAccounts = (model.syncStatus?.accounts ?? []).some(
+    (s) => s.enrollmentId !== null,
+  );
+  const selectedSyncInfo = selectedAccount
+    ? syncByAccountId.get(selectedAccount.id)
+    : undefined;
+  const selectedIsSyncing =
+    selectedAccount !== null &&
+    (model.syncingAll || model.syncingAccountId === selectedAccount.id);
 
   return h.div.class("dent-grid").children(
     // Left column: Accounts
     h.section.class("card accounts-panel").children(
-      h.div.class("panel-head").children(h.h2.children("Accounts")),
+      h.div.class("panel-head").children(
+        h.h2.children("Accounts"),
+        hasSyncedAccounts
+          ? h.button
+              .class("btn btn-ghost btn-sm")
+              .attr("type", "button")
+              .disabled(model.syncingAll || model.syncingAccountId !== null)
+              .on("click", Message.ClickedSyncAll())
+              .children(model.syncingAll ? "Syncing..." : "Sync now")
+          : "",
+      ),
 
       model.loadingAccounts
         ? h.p.class("muted").children("Loading accounts...")
@@ -100,6 +146,10 @@ export function renderAccountsView(h: Html.H<Message>, model: Model) {
                   );
                 }
 
+                const syncInfo = syncByAccountId.get(account.id);
+                const isSyncing =
+                  model.syncingAll || model.syncingAccountId === account.id;
+
                 return h.li
                   .class("account-card", isSelected && "selected")
                   .children(
@@ -112,9 +162,12 @@ export function renderAccountsView(h: Html.H<Message>, model: Model) {
                       .children(
                         h.div.class("account-meta").children(
                           h.span.class("account-name").children(account.name),
-                          h.span
-                            .class("badge")
-                            .children(formatAccountType(account.type)),
+                          h.div.class("row-actions").children(
+                            h.span
+                              .class("badge")
+                              .children(formatAccountType(account.type)),
+                            renderAccountSyncBadge(h, syncInfo, isSyncing),
+                          ),
                         ),
                         h.span
                           .class(
@@ -123,6 +176,19 @@ export function renderAccountsView(h: Html.H<Message>, model: Model) {
                           )
                           .children(formatCents(account.balanceCents)),
                       ),
+                    syncInfo?.enrollmentId &&
+                      syncInfo.syncStatus === "relink_required"
+                      ? h.button
+                          .class("btn btn-primary btn-sm")
+                          .attr("type", "button")
+                          .disabled(model.busyEnrollTeller)
+                          .on("click", () =>
+                            Message.ClickedConnectTeller({
+                              enrollmentId: syncInfo.enrollmentId,
+                            }),
+                          )
+                          .children("Re-link")
+                      : "",
                     h.button
                       .class("btn btn-ghost btn-sm")
                       .attr("type", "button")
@@ -211,17 +277,49 @@ export function renderAccountsView(h: Html.H<Message>, model: Model) {
             h.div.class("panel-head").children(
               h.div.children(
                 h.h2.children(selectedAccount.name),
-                h.span
-                  .class("badge")
-                  .children(formatAccountType(selectedAccount.type)),
+                h.div.class("row-actions").children(
+                  h.span
+                    .class("badge")
+                    .children(formatAccountType(selectedAccount.type)),
+                  renderAccountSyncBadge(
+                    h,
+                    selectedSyncInfo,
+                    selectedIsSyncing,
+                  ),
+                  selectedSyncInfo?.lastSyncedAt
+                    ? h.span
+                        .class("muted sync-meta")
+                        .children(`Last synced ${selectedSyncInfo.lastSyncedAt}`)
+                    : "",
+                ),
               ),
-              h.div
-                .class(
-                  "hero-balance",
-                  selectedAccount.balanceCents < 0 ? "negative" : "positive",
-                )
-                .children(formatCents(selectedAccount.balanceCents)),
+              h.div.class("row-actions").children(
+                selectedSyncInfo?.enrollmentId
+                  ? h.button
+                      .class("btn btn-ghost btn-sm")
+                      .attr("type", "button")
+                      .disabled(
+                        model.syncingAll || model.syncingAccountId !== null,
+                      )
+                      .on("click", () =>
+                        Message.ClickedSyncAccount({
+                          accountId: selectedAccount.id,
+                        }),
+                      )
+                      .children(selectedIsSyncing ? "Syncing..." : "Sync")
+                  : "",
+                h.div
+                  .class(
+                    "hero-balance",
+                    selectedAccount.balanceCents < 0 ? "negative" : "positive",
+                  )
+                  .children(formatCents(selectedAccount.balanceCents)),
+              ),
             ),
+
+            selectedSyncInfo?.syncError
+              ? h.p.class("negative sync-error").children(selectedSyncInfo.syncError)
+              : "",
 
             h.form
               .class("stack-form add-tx-form")
