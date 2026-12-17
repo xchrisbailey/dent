@@ -8,6 +8,7 @@ import type {
   AuthStatus,
   BackupRun,
   BackupStatus,
+  BudgetTemplate,
   CategorizationRule,
   Category,
   ConfirmTransferInput,
@@ -15,6 +16,7 @@ import type {
   CreateCategoryInput,
   CreateRuleInput,
   CreateTransactionInput,
+  MonthlyBudget,
   PasskeyCredentialInfo,
   RecategorizeTransactionInput,
   RegistrationOptionsResponse,
@@ -28,6 +30,8 @@ import type {
   TransferPairResult,
   UpdateAccountInput,
   UpdateAuthSettingsInput,
+  UpdateBudgetMonthOverrideInput,
+  UpdateBudgetTemplateInput,
   UpdateCategoryInput,
   UpdateRuleInput,
 } from "../domain/schemas.ts";
@@ -119,6 +123,17 @@ export interface ApiClientShape {
   readonly getSpendingSummary: (
     month?: string,
   ) => Effect.Effect<SpendingSummary, Error>;
+  readonly getBudgetTemplate: () => Effect.Effect<BudgetTemplate, Error>;
+  readonly updateBudgetTemplate: (
+    input: UpdateBudgetTemplateInput,
+  ) => Effect.Effect<BudgetTemplate, Error>;
+  readonly getMonthlyBudget: (
+    month?: string,
+  ) => Effect.Effect<MonthlyBudget, Error>;
+  readonly updateBudgetMonthOverride: (
+    month: string,
+    input: UpdateBudgetMonthOverrideInput,
+  ) => Effect.Effect<MonthlyBudget, Error>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -309,5 +324,26 @@ export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
           : "";
       return requestJson<SpendingSummary>(`/api/transactions/summary${qs}`);
     },
+    getBudgetTemplate: () => requestJson<BudgetTemplate>("/api/budget/template"),
+    updateBudgetTemplate: (input) =>
+      requestJson<BudgetTemplate>("/api/budget/template", {
+        method: "PUT",
+        body: JSON.stringify(input),
+      }),
+    getMonthlyBudget: (month) => {
+      const qs =
+        month && month.trim().length > 0
+          ? `?month=${encodeURIComponent(month.trim())}`
+          : "";
+      return requestJson<MonthlyBudget>(`/api/budget/monthly${qs}`);
+    },
+    updateBudgetMonthOverride: (month, input) =>
+      requestJson<MonthlyBudget>(
+        `/api/budget/monthly/${encodeURIComponent(month)}/override`,
+        {
+          method: "PUT",
+          body: JSON.stringify(input),
+        },
+      ),
   });
 }

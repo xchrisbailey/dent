@@ -7,8 +7,10 @@ import {
   AuthStatus,
   BackupRun,
   BackupStatus,
+  BudgetTemplate,
   CategorizationRule,
   Category,
+  MonthlyBudget,
   PasskeyCredentialInfo,
   SpendingSummary,
   Transaction,
@@ -19,10 +21,21 @@ import {
 export const NavTab = Schema.Literals([
   "accounts",
   "transactions",
+  "budget",
   "categories",
   "settings",
 ]);
 export type NavTab = typeof NavTab.Type;
+
+export const BudgetTemplateDraftCategory = Schema.Struct({
+  categoryId: Schema.String,
+  categoryName: Schema.String,
+  archivedAt: Schema.NullOr(Schema.String),
+  limitInput: Schema.String,
+  isBuffer: Schema.Boolean,
+});
+export type BudgetTemplateDraftCategory =
+  typeof BudgetTemplateDraftCategory.Type;
 
 export const TxDirection = Schema.Literals(["outflow", "inflow"]);
 export type TxDirection = typeof TxDirection.Type;
@@ -45,6 +58,17 @@ export const Model = Schema.Struct({
   transferCandidates: Schema.Array(TransferCandidate),
   summary: Schema.NullOr(SpendingSummary),
   summaryMonth: Schema.String,
+
+  budgetTemplate: Schema.NullOr(BudgetTemplate),
+  monthlyBudget: Schema.NullOr(MonthlyBudget),
+  budgetMonth: Schema.String,
+  loadingBudget: Schema.Boolean,
+  templateIncomeInput: Schema.String,
+  templateCategoryDrafts: Schema.Array(BudgetTemplateDraftCategory),
+  editingMonthIncome: Schema.Boolean,
+  monthIncomeOverrideInput: Schema.String,
+  editingMonthCategoryId: Schema.NullOr(Schema.String),
+  monthCategoryOverrideInput: Schema.String,
 
   loadingAccounts: Schema.Boolean,
   loadingTransactions: Schema.Boolean,
@@ -202,6 +226,31 @@ export const Message = UiSchema.TaggedEnum({
   DeletedRule: { ruleId: Schema.String },
   ClickedApplyRules: {},
   AppliedRules: { updatedCount: Schema.Int },
+
+  LoadedBudgetTemplate: { template: BudgetTemplate },
+  LoadedMonthlyBudget: { budget: MonthlyBudget },
+  UpdatedBudgetMonth: { value: Schema.String },
+  UpdatedTemplateIncomeInput: { value: Schema.String },
+  UpdatedTemplateCategoryLimit: {
+    categoryId: Schema.String,
+    value: Schema.String,
+  },
+  ToggledTemplateCategoryBuffer: { categoryId: Schema.String },
+  SubmittedBudgetTemplate: {},
+  SavedBudgetTemplate: { template: BudgetTemplate },
+
+  StartedEditMonthIncomeOverride: {},
+  CancelledEditMonthIncomeOverride: {},
+  UpdatedMonthIncomeOverrideInput: { value: Schema.String },
+  SubmittedMonthIncomeOverride: {},
+  ClearedMonthIncomeOverride: {},
+
+  StartedEditMonthCategoryOverride: { categoryId: Schema.String },
+  CancelledEditMonthCategoryOverride: {},
+  UpdatedMonthCategoryOverrideInput: { value: Schema.String },
+  SubmittedMonthCategoryOverride: {},
+  ClearedMonthCategoryOverride: { categoryId: Schema.String },
+  SavedBudgetMonthOverride: { budget: MonthlyBudget },
 });
 export type Message = typeof Message.Type;
 
@@ -234,6 +283,17 @@ export function initialModel(todayIso: string): Model {
     transferCandidates: [],
     summary: null,
     summaryMonth: "",
+
+    budgetTemplate: null,
+    monthlyBudget: null,
+    budgetMonth: todayIso.slice(0, 7),
+    loadingBudget: true,
+    templateIncomeInput: "0.00",
+    templateCategoryDrafts: [],
+    editingMonthIncome: false,
+    monthIncomeOverrideInput: "",
+    editingMonthCategoryId: null,
+    monthCategoryOverrideInput: "",
 
     loadingAccounts: true,
     loadingTransactions: false,
