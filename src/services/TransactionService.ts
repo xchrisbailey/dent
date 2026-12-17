@@ -5,6 +5,7 @@ import {
   AccountNotFoundError,
   type CreateTransactionInput,
   type Transaction,
+  type TransactionKind,
   type ValidationError,
 } from "../domain/schemas.ts";
 import {
@@ -12,23 +13,35 @@ import {
   validateIsoDate,
   validateNonEmptyText,
 } from "../domain/validation.ts";
+import { detectCandidatesWithSql } from "./TransferService.ts";
 
-interface TransactionRow {
+export interface TransactionRow {
   readonly id: string;
   readonly account_id: string;
   readonly date: string;
   readonly merchant: string;
   readonly amount_cents: number;
+  readonly kind: TransactionKind;
+  readonly kind_user_modified: number;
+  readonly linked_transfer_id: string | null;
+  readonly transfer_candidate_id: string | null;
   readonly created_at: string;
 }
 
-function rowToTransaction(row: TransactionRow): Transaction {
+export const TRANSACTION_COLUMNS =
+  "id, account_id, date, merchant, amount_cents, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at";
+
+export function rowToTransaction(row: TransactionRow): Transaction {
   return {
     id: row.id,
     accountId: row.account_id,
     date: row.date,
     merchant: row.merchant,
     amountCents: row.amount_cents,
+    kind: row.kind,
+    kindUserModified: row.kind_user_modified !== 0,
+    linkedTransferId: row.linked_transfer_id,
+    transferCandidateId: row.transfer_candidate_id,
     createdAt: row.created_at,
   };
 }
@@ -71,7 +84,7 @@ export class TransactionService extends Context.Service<
         Effect.gen(function* () {
           yield* ensureAccountExists(accountId);
           const rows = yield* sql<TransactionRow>`
-            SELECT id, account_id, date, merchant, amount_cents, created_at
+            SELECT id, account_id, date, merchant, amount_cents, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
             FROM transactions
             WHERE account_id = ${accountId}
             ORDER BY date DESC, created_at DESC, rowid DESC
@@ -97,9 +110,9 @@ export class TransactionService extends Context.Service<
             Effect.gen(function* () {
               yield* ensureAccountExists(accountId);
               const rows = yield* sql<TransactionRow>`
-                INSERT INTO transactions (id, account_id, date, merchant, amount_cents, created_at)
-                VALUES (${id}, ${accountId}, ${date}, ${merchant}, ${amountCents}, ${nowIso})
-                RETURNING id, account_id, date, merchant, amount_cents, created_at
+                INSERT INTO transactions (id, account_id, date, merchant, amount_cents, kind, kind_user_modified, created_at)
+                VALUES (${id}, ${accountId}, ${date}, ${merchant}, ${amountCents}, 'spending', 0, ${nowIso})
+                RETURNING id, account_id, date, merchant, amount_cents, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
               `;
               yield* sql`
                 UPDATE accounts
@@ -107,7 +120,13 @@ export class TransactionService extends Context.Service<
                     updated_at = ${nowIso}
                 WHERE id = ${accountId}
               `;
-              return rowToTransaction(rows[0]!);
+              yield* detectCandidatesWithSql(sql);
+              const refreshedRows = yield* sql<TransactionRow>`
+                SELECT id, account_id, date, merchant, amount_cents, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
+                FROM transactions
+                WHERE id = ${id}
+              `;
+              return rowToTransaction(refreshedRows[0] ?? rows[0]!);
             }),
           );
         });

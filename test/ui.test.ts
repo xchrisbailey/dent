@@ -77,12 +77,39 @@ function makeInMemoryApiClient(seed?: {
           date: input.date,
           merchant: input.merchant.trim(),
           amountCents: input.amountCents,
+          kind: "spending",
+          kindUserModified: false,
+          linkedTransferId: null,
+          transferCandidateId: null,
           createdAt: "2026-12-17T12:10:00.000Z",
         };
         const list = transactionsByAccount[accountId] ?? [];
         list.unshift(tx);
         transactionsByAccount[accountId] = list;
         return { ...tx };
+      }),
+    listTransferCandidates: () => Effect.succeed([]),
+    confirmTransfer: () => Effect.fail(new Error("Not implemented in seed")),
+    unlinkTransfer: () => Effect.fail(new Error("Not implemented in seed")),
+    updateTransactionKind: () =>
+      Effect.fail(new Error("Not implemented in seed")),
+    getSpendingSummary: () =>
+      Effect.sync(() => {
+        const all = Object.values(transactionsByAccount).flat();
+        let spendingRaw = 0;
+        let incomeCents = 0;
+        let transferCount = 0;
+        for (const t of all) {
+          if (t.kind === "spending") spendingRaw += t.amountCents;
+          else if (t.kind === "income") incomeCents += t.amountCents;
+          else if (t.kind === "transfer") transferCount += 1;
+        }
+        return {
+          month: null,
+          spendingCents: spendingRaw === 0 ? 0 : -spendingRaw,
+          incomeCents,
+          transferCount,
+        };
       }),
   };
 }
@@ -143,6 +170,10 @@ describe("DentApp UI", () => {
               date: "2026-12-16",
               merchant: "Trader Joe's",
               amountCents: -4550,
+              kind: "spending",
+              kindUserModified: false,
+              linkedTransferId: null,
+              transferCandidateId: null,
               createdAt: "2026-12-16T12:00:00.000Z",
             },
           ],

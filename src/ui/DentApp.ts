@@ -1,99 +1,19 @@
 import { Effect, Layer, Schema } from "effect";
-import { Command, UiSchema } from "effect/ui";
+import { Command } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { formatCentsForInput, parseUsdToCents } from "../domain/money.ts";
 import {
-  formatCents,
-  formatCentsForInput,
-  parseUsdToCents,
-} from "../domain/money.ts";
-import {
-  Account,
-  AccountType,
   CreateAccountInput,
   CreateTransactionInput,
-  Transaction,
+  TransactionKind,
   UpdateAccountInput,
 } from "../domain/schemas.ts";
 import { ApiClient } from "./ApiClient.ts";
-
-const ACCOUNT_TYPE_OPTIONS: ReadonlyArray<{
-  readonly value: AccountType;
-  readonly label: string;
-}> = [
-  { value: "checking", label: "Checking" },
-  { value: "savings", label: "Savings" },
-  { value: "credit_card", label: "Credit Card" },
-  { value: "loan", label: "Loan" },
-];
-
-function formatAccountType(type: AccountType): string {
-  return (
-    ACCOUNT_TYPE_OPTIONS.find((opt) => opt.value === type)?.label ?? type
-  );
-}
-
-function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
-const TxDirection = Schema.Literals(["outflow", "inflow"]);
-type TxDirection = typeof TxDirection.Type;
-
-const Model = Schema.Struct({
-  accounts: Schema.Array(Account),
-  selectedAccountId: Schema.NullOr(Schema.String),
-  transactions: Schema.Array(Transaction),
-  loadingAccounts: Schema.Boolean,
-  loadingTransactions: Schema.Boolean,
-  error: Schema.NullOr(Schema.String),
-
-  newAccountName: Schema.String,
-  newAccountType: AccountType,
-  newAccountBalance: Schema.String,
-
-  editingAccountId: Schema.NullOr(Schema.String),
-  editAccountName: Schema.String,
-  editAccountType: AccountType,
-  editAccountBalance: Schema.String,
-
-  newTxDate: Schema.String,
-  newTxMerchant: Schema.String,
-  newTxDirection: TxDirection,
-  newTxAmount: Schema.String,
-});
-type Model = typeof Model.Type;
-
-const Message = UiSchema.TaggedEnum({
-  LoadedAccounts: { accounts: Schema.Array(Account) },
-  LoadedTransactions: {
-    accountId: Schema.String,
-    transactions: Schema.Array(Transaction),
-  },
-  SelectedAccount: { accountId: Schema.String },
-  FailedRequest: { message: Schema.String },
-  DismissedError: {},
-
-  UpdatedNewAccountName: { value: Schema.String },
-  UpdatedNewAccountType: { value: AccountType },
-  UpdatedNewAccountBalance: { value: Schema.String },
-  SubmittedNewAccount: {},
-  CreatedAccount: { account: Account },
-
-  StartedEditAccount: { account: Account },
-  CancelledEditAccount: {},
-  UpdatedEditAccountName: { value: Schema.String },
-  UpdatedEditAccountType: { value: AccountType },
-  UpdatedEditAccountBalance: { value: Schema.String },
-  SubmittedEditAccount: {},
-  UpdatedAccount: { account: Account },
-
-  UpdatedNewTxDate: { value: Schema.String },
-  UpdatedNewTxMerchant: { value: Schema.String },
-  UpdatedNewTxDirection: { value: TxDirection },
-  UpdatedNewTxAmount: { value: Schema.String },
-  SubmittedNewTransaction: {},
-  CreatedTransaction: { transaction: Transaction },
-});
+import { Message, Model, todayIsoDate } from "./model.ts";
+import { renderAccountPanel } from "./views/AccountPanel.ts";
+import { renderSummaryBar } from "./views/SummaryBar.ts";
+import { renderTransactionPanel } from "./views/TransactionPanel.ts";
+import { renderTransferCandidatesBanner } from "./views/TransferCandidatesBanner.ts";
 
 class LoadAccounts extends Command.Service<LoadAccounts>()(
   "dent/LoadAccounts",
@@ -199,22 +119,129 @@ class CreateTransactionCmd extends Command.Service<CreateTransactionCmd>()(
   );
 }
 
+class LoadTransferCandidates extends Command.Service<LoadTransferCandidates>()(
+  "dent/LoadTransferCandidates",
+  { success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return () =>
+        api.listTransferCandidates().pipe(
+          Effect.match({
+            onSuccess: (candidates) =>
+              Message.LoadedTransferCandidates({ candidates }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+class LoadSpendingSummary extends Command.Service<LoadSpendingSummary>()(
+  "dent/LoadSpendingSummary",
+  { args: { month: Schema.String }, success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ month }) =>
+        api.getSpendingSummary(month.trim() === "" ? undefined : month).pipe(
+          Effect.match({
+            onSuccess: (summary) => Message.LoadedSummary({ summary }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+class ConfirmTransferCmd extends Command.Service<ConfirmTransferCmd>()(
+  "dent/ConfirmTransfer",
+  {
+    args: Schema.Struct({
+      transactionId: Schema.String,
+      counterpartId: Schema.String,
+    }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return (input) =>
+        api.confirmTransfer(input).pipe(
+          Effect.match({
+            onSuccess: (pair) => Message.ConfirmedTransfer(pair),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+class UnlinkTransferCmd extends Command.Service<UnlinkTransferCmd>()(
+  "dent/UnlinkTransfer",
+  { args: { transactionId: Schema.String }, success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ transactionId }) =>
+        api.unlinkTransfer(transactionId).pipe(
+          Effect.match({
+            onSuccess: (pair) => Message.UnlinkedTransfer(pair),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+class UpdateTransactionKindCmd extends Command.Service<UpdateTransactionKindCmd>()(
+  "dent/UpdateTransactionKind",
+  {
+    args: Schema.Struct({
+      transactionId: Schema.String,
+      kind: TransactionKind,
+    }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ transactionId, kind }) =>
+        api.updateTransactionKind(transactionId, kind).pipe(
+          Effect.match({
+            onSuccess: (transaction) =>
+              Message.UpdatedTransactionKind({ transaction }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
 export const DentCommandsLive = Layer.mergeAll(
   LoadAccounts.layer,
   CreateAccountCmd.layer,
   UpdateAccountCmd.layer,
   LoadTransactions.layer,
   CreateTransactionCmd.layer,
+  LoadTransferCandidates.layer,
+  LoadSpendingSummary.layer,
+  ConfirmTransferCmd.layer,
+  UnlinkTransferCmd.layer,
+  UpdateTransactionKindCmd.layer,
 );
 
-const isAccountType = Schema.is(AccountType);
-
-function parseAccountType(raw: string): AccountType {
-  return isAccountType(raw) ? raw : "checking";
-}
-
-function parseDirection(raw: string): TxDirection {
-  return raw === "inflow" ? "inflow" : "outflow";
+function replaceTransactions(
+  list: ReadonlyArray<Model["transactions"][number]>,
+  updates: ReadonlyArray<Model["transactions"][number]>,
+) {
+  const byId = new Map(updates.map((u) => [u.id, u]));
+  return list.map((tx) => byId.get(tx.id) ?? tx);
 }
 
 export const DentApp = Html.component({
@@ -227,6 +254,9 @@ export const DentApp = Html.component({
       accounts: [],
       selectedAccountId: null,
       transactions: [],
+      transferCandidates: [],
+      summary: null,
+      summaryMonth: "",
       loadingAccounts: true,
       loadingTransactions: false,
       error: null,
@@ -244,7 +274,10 @@ export const DentApp = Html.component({
       newTxMerchant: "",
       newTxDirection: "outflow",
       newTxAmount: "",
-    }).run(LoadAccounts.make()),
+    })
+      .run(LoadAccounts.make())
+      .run(LoadTransferCandidates.make())
+      .run(LoadSpendingSummary.make({ month: "" })),
 
   update: ($, message) =>
     Message.match(message, {
@@ -279,6 +312,16 @@ export const DentApp = Html.component({
         });
       },
 
+      LoadedTransferCandidates: ({ candidates }) =>
+        $.evolve({ transferCandidates: candidates }),
+
+      LoadedSummary: ({ summary }) => $.evolve({ summary }),
+
+      UpdatedSummaryMonth: ({ value }) =>
+        $.evolve({ summaryMonth: value, error: null }).run(
+          LoadSpendingSummary.make({ month: value }),
+        ),
+
       SelectedAccount: ({ accountId }) =>
         $.evolve({
           selectedAccountId: accountId,
@@ -311,7 +354,8 @@ export const DentApp = Html.component({
         const initialBalanceCents = parseUsdToCents($.model.newAccountBalance);
         if (initialBalanceCents === null) {
           return $.evolve({
-            error: "Initial balance must be a valid USD amount (e.g. 1250.00 or -450.25).",
+            error:
+              "Initial balance must be a valid USD amount (e.g. 1250.00 or -450.25).",
           });
         }
         return $.evolve({ error: null }).run(
@@ -447,7 +491,63 @@ export const DentApp = Html.component({
           newTxMerchant: "",
           newTxAmount: "",
           error: null,
-        });
+        })
+          .run(LoadTransferCandidates.make())
+          .run(LoadSpendingSummary.make({ month: $.model.summaryMonth }));
+      },
+
+      RequestedConfirmTransfer: ({ transactionId, counterpartId }) =>
+        $.evolve({ error: null }).run(
+          ConfirmTransferCmd.make({ transactionId, counterpartId }),
+        ),
+
+      ConfirmedTransfer: ({ transaction, counterpart }) =>
+        $.evolve({
+          transactions: replaceTransactions($.model.transactions, [
+            transaction,
+            counterpart,
+          ]),
+          error: null,
+        })
+          .run(LoadTransferCandidates.make())
+          .run(LoadSpendingSummary.make({ month: $.model.summaryMonth })),
+
+      RequestedUnlinkTransfer: ({ transactionId }) =>
+        $.evolve({ error: null }).run(
+          UnlinkTransferCmd.make({ transactionId }),
+        ),
+
+      UnlinkedTransfer: ({ transaction, counterpart }) =>
+        $.evolve({
+          transactions: replaceTransactions($.model.transactions, [
+            transaction,
+            counterpart,
+          ]),
+          error: null,
+        })
+          .run(LoadTransferCandidates.make())
+          .run(LoadSpendingSummary.make({ month: $.model.summaryMonth })),
+
+      RequestedUpdateTransactionKind: ({ transactionId, kind }) =>
+        $.evolve({ error: null }).run(
+          UpdateTransactionKindCmd.make({ transactionId, kind }),
+        ),
+
+      UpdatedTransactionKind: ({ transaction }) => {
+        const next = $.evolve({
+          transactions: replaceTransactions($.model.transactions, [
+            transaction,
+          ]),
+          error: null,
+        })
+          .run(LoadTransferCandidates.make())
+          .run(LoadSpendingSummary.make({ month: $.model.summaryMonth }));
+
+        return $.model.selectedAccountId !== null
+          ? next.run(
+              LoadTransactions.make({ accountId: $.model.selectedAccountId }),
+            )
+          : next;
       },
     }),
 
@@ -459,11 +559,15 @@ export const DentApp = Html.component({
       h.header.class("dent-header").children(
         h.div.class("dent-brand").children(
           h.h1.class("dent-title").children("dent"),
-          h.p.class("dent-subtitle").children(
-            "Self-hosted budgeting & debt payoff",
-          ),
+          h.p
+            .class("dent-subtitle")
+            .children("Self-hosted budgeting & debt payoff"),
         ),
       ),
+
+      renderSummaryBar(h, model),
+
+      renderTransferCandidatesBanner(h, model),
 
       model.error !== null
         ? h.div.class("dent-alert").attr("role", "alert").children(
@@ -477,320 +581,8 @@ export const DentApp = Html.component({
         : "",
 
       h.main.class("dent-grid").children(
-        // Left column: Accounts
-        h.section.class("card accounts-panel").children(
-          h.div.class("panel-head").children(
-            h.h2.children("Accounts"),
-          ),
-
-          model.loadingAccounts
-            ? h.p.class("muted").children("Loading accounts...")
-            : model.accounts.length === 0
-              ? h.p.class("muted").children(
-                  "No accounts yet. Add your first manual Account below.",
-                )
-              : h.ul.class("account-list").children(
-                  ...model.accounts.map((account) => {
-                    const isSelected = account.id === model.selectedAccountId;
-                    const isEditing = account.id === model.editingAccountId;
-
-                    if (isEditing) {
-                      return h.li.class("account-card editing").children(
-                        h.form
-                          .class("stack-form")
-                          .on("submit", Message.SubmittedEditAccount())
-                          .children(
-                            h.div.class("field").children(
-                              h.label
-                                .attr("for", `edit-name-${account.id}`)
-                                .children("Edit account name"),
-                              h.input
-                                .attrs({
-                                  id: `edit-name-${account.id}`,
-                                  type: "text",
-                                })
-                                .value(model.editAccountName)
-                                .on("input", ({ value }) =>
-                                  Message.UpdatedEditAccountName({ value }),
-                                ),
-                            ),
-                            h.div.class("field").children(
-                              h.label
-                                .attr("for", `edit-type-${account.id}`)
-                                .children("Edit account type"),
-                              h.select
-                                .attrs({ id: `edit-type-${account.id}` })
-                                .value(model.editAccountType)
-                                .on("change", ({ value }) =>
-                                  Message.UpdatedEditAccountType({
-                                    value: parseAccountType(value),
-                                  }),
-                                )
-                                .children(
-                                  ...ACCOUNT_TYPE_OPTIONS.map((opt) =>
-                                    h.option
-                                      .attr("value", opt.value)
-                                      .selected(
-                                        opt.value === model.editAccountType,
-                                      )
-                                      .children(opt.label),
-                                  ),
-                                ),
-                            ),
-                            h.div.class("field").children(
-                              h.label
-                                .attr("for", `edit-balance-${account.id}`)
-                                .children("Edit balance ($)"),
-                              h.input
-                                .attrs({
-                                  id: `edit-balance-${account.id}`,
-                                  type: "text",
-                                  inputmode: "decimal",
-                                })
-                                .value(model.editAccountBalance)
-                                .on("input", ({ value }) =>
-                                  Message.UpdatedEditAccountBalance({ value }),
-                                ),
-                            ),
-                            h.div.class("row-actions").children(
-                              h.button
-                                .class("btn btn-primary")
-                                .attr("type", "submit")
-                                .children("Save"),
-                              h.button
-                                .class("btn btn-ghost")
-                                .attr("type", "button")
-                                .on("click", Message.CancelledEditAccount())
-                                .children("Cancel"),
-                            ),
-                          ),
-                      );
-                    }
-
-                    return h.li
-                      .class("account-card", isSelected && "selected")
-                      .children(
-                        h.button
-                          .class("account-select")
-                          .attr("type", "button")
-                          .on("click", () =>
-                            Message.SelectedAccount({ accountId: account.id }),
-                          )
-                          .children(
-                            h.div.class("account-meta").children(
-                              h.span.class("account-name").children(account.name),
-                              h.span
-                                .class("badge")
-                                .children(formatAccountType(account.type)),
-                            ),
-                            h.span
-                              .class(
-                                "amount",
-                                account.balanceCents < 0 ? "negative" : "positive",
-                              )
-                              .children(formatCents(account.balanceCents)),
-                          ),
-                        h.button
-                          .class("btn btn-ghost btn-sm")
-                          .attr("type", "button")
-                          .on("click", () =>
-                            Message.StartedEditAccount({ account }),
-                          )
-                          .children("Edit"),
-                      );
-                  }),
-                ),
-
-          h.form
-            .class("stack-form add-account-form")
-            .on("submit", Message.SubmittedNewAccount())
-            .children(
-              h.h3.children("Add manual Account"),
-              h.div.class("field").children(
-                h.label.attr("for", "new-account-name").children("Account name"),
-                h.input
-                  .attrs({
-                    id: "new-account-name",
-                    type: "text",
-                    placeholder: "e.g. Main Checking",
-                  })
-                  .value(model.newAccountName)
-                  .on("input", ({ value }) =>
-                    Message.UpdatedNewAccountName({ value }),
-                  ),
-              ),
-              h.div.class("field-row").children(
-                h.div.class("field").children(
-                  h.label
-                    .attr("for", "new-account-type")
-                    .children("Account type"),
-                  h.select
-                    .attrs({ id: "new-account-type" })
-                    .value(model.newAccountType)
-                    .on("change", ({ value }) =>
-                      Message.UpdatedNewAccountType({
-                        value: parseAccountType(value),
-                      }),
-                    )
-                    .children(
-                      ...ACCOUNT_TYPE_OPTIONS.map((opt) =>
-                        h.option
-                          .attr("value", opt.value)
-                          .selected(opt.value === model.newAccountType)
-                          .children(opt.label),
-                      ),
-                    ),
-                ),
-                h.div.class("field").children(
-                  h.label
-                    .attr("for", "new-account-balance")
-                    .children("Initial balance ($)"),
-                  h.input
-                    .attrs({
-                      id: "new-account-balance",
-                      type: "text",
-                      inputmode: "decimal",
-                      placeholder: "0.00",
-                    })
-                    .value(model.newAccountBalance)
-                    .on("input", ({ value }) =>
-                      Message.UpdatedNewAccountBalance({ value }),
-                    ),
-                ),
-              ),
-              h.button
-                .class("btn btn-primary")
-                .attr("type", "submit")
-                .children("Add Account"),
-            ),
-        ),
-
-        // Right column: Transactions
-        h.section.class("card transactions-panel").children(
-          selectedAccount === null
-            ? h.div.class("empty-state").children(
-                h.h2.children("Transactions"),
-                h.p.class("muted").children(
-                  "Create or select an Account to view and record Transactions.",
-                ),
-              )
-            : h.div.class("tx-workspace").children(
-                h.div.class("panel-head").children(
-                  h.div.children(
-                    h.h2.children(selectedAccount.name),
-                    h.span
-                      .class("badge")
-                      .children(formatAccountType(selectedAccount.type)),
-                  ),
-                  h.div
-                    .class(
-                      "hero-balance",
-                      selectedAccount.balanceCents < 0
-                        ? "negative"
-                        : "positive",
-                    )
-                    .children(formatCents(selectedAccount.balanceCents)),
-                ),
-
-                h.form
-                  .class("stack-form add-tx-form")
-                  .on("submit", Message.SubmittedNewTransaction())
-                  .children(
-                    h.h3.children("Add Transaction"),
-                    h.div.class("field-row").children(
-                      h.div.class("field").children(
-                        h.label.attr("for", "tx-date").children("Date"),
-                        h.input
-                          .attrs({
-                            id: "tx-date",
-                            type: "date",
-                          })
-                          .value(model.newTxDate)
-                          .on("input", ({ value }) =>
-                            Message.UpdatedNewTxDate({ value }),
-                          ),
-                      ),
-                      h.div.class("field").children(
-                        h.label.attr("for", "tx-direction").children("Direction"),
-                        h.select
-                          .attrs({ id: "tx-direction" })
-                          .value(model.newTxDirection)
-                          .on("change", ({ value }) =>
-                            Message.UpdatedNewTxDirection({
-                              value: parseDirection(value),
-                            }),
-                          )
-                          .children(
-                            h.option
-                              .attr("value", "outflow")
-                              .selected(model.newTxDirection === "outflow")
-                              .children("Outflow (-)"),
-                            h.option
-                              .attr("value", "inflow")
-                              .selected(model.newTxDirection === "inflow")
-                              .children("Inflow (+)"),
-                          ),
-                      ),
-                    ),
-                    h.div.class("field-row").children(
-                      h.div.class("field").children(
-                        h.label.attr("for", "tx-merchant").children("Merchant"),
-                        h.input
-                          .attrs({
-                            id: "tx-merchant",
-                            type: "text",
-                            placeholder: "e.g. Trader Joe's",
-                          })
-                          .value(model.newTxMerchant)
-                          .on("input", ({ value }) =>
-                            Message.UpdatedNewTxMerchant({ value }),
-                          ),
-                      ),
-                      h.div.class("field").children(
-                        h.label.attr("for", "tx-amount").children("Amount ($)"),
-                        h.input
-                          .attrs({
-                            id: "tx-amount",
-                            type: "text",
-                            inputmode: "decimal",
-                            placeholder: "25.00",
-                          })
-                          .value(model.newTxAmount)
-                          .on("input", ({ value }) =>
-                            Message.UpdatedNewTxAmount({ value }),
-                          ),
-                      ),
-                    ),
-                    h.button
-                      .class("btn btn-primary")
-                      .attr("type", "submit")
-                      .children("Add Transaction"),
-                  ),
-
-                model.loadingTransactions
-                  ? h.p.class("muted").children("Loading transactions...")
-                  : model.transactions.length === 0
-                    ? h.p.class("muted").children(
-                        "No transactions recorded for this Account yet.",
-                      )
-                    : h.ul.class("tx-list").children(
-                        ...model.transactions.map((tx) =>
-                          h.li.class("tx-row").children(
-                            h.div.class("tx-info").children(
-                              h.span.class("tx-merchant").children(tx.merchant),
-                              h.span.class("tx-date").children(tx.date),
-                            ),
-                            h.span
-                              .class(
-                                "amount",
-                                tx.amountCents < 0 ? "negative" : "positive",
-                              )
-                              .children(formatCents(tx.amountCents)),
-                          ),
-                        ),
-                      ),
-              ),
-        ),
+        renderAccountPanel(h, model),
+        renderTransactionPanel(h, model, selectedAccount),
       ),
     );
   },
