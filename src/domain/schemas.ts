@@ -560,3 +560,94 @@ export const PayoffPlan = Schema.Struct({
   comparison: PayoffComparison,
 });
 export type PayoffPlan = typeof PayoffPlan.Type;
+
+export const DebtBalanceSnapshot = Schema.Struct({
+  id: Schema.String,
+  debtId: Schema.String,
+  balanceCents: Cents,
+  recordedAt: Schema.String,
+});
+export type DebtBalanceSnapshot = typeof DebtBalanceSnapshot.Type;
+
+export const DebtProgressDebtPoint = Schema.Struct({
+  debtId: Schema.String,
+  debtName: Schema.String,
+  balanceCents: Cents,
+});
+export type DebtProgressDebtPoint = typeof DebtProgressDebtPoint.Type;
+
+export const DebtProgressPoint = Schema.Struct({
+  recordedAt: Schema.String,
+  totalBalanceCents: Cents,
+  debts: Schema.Array(DebtProgressDebtPoint),
+});
+export type DebtProgressPoint = typeof DebtProgressPoint.Type;
+
+export const DebtProgressSeriesDebt = Schema.Struct({
+  debtId: Schema.String,
+  debtName: Schema.String,
+  status: DebtStatus,
+  paidOffAt: Schema.NullOr(Schema.String),
+  startingBalanceCents: Cents,
+  currentBalanceCents: Cents,
+  paidDownCents: Cents,
+  snapshots: Schema.Array(DebtBalanceSnapshot),
+});
+export type DebtProgressSeriesDebt = typeof DebtProgressSeriesDebt.Type;
+
+export const DebtMilestone = Schema.Struct({
+  debtId: Schema.String,
+  debtName: Schema.String,
+  startingBalanceCents: Cents,
+  paidOffAt: Schema.String,
+  createdAt: Schema.String,
+});
+export type DebtMilestone = typeof DebtMilestone.Type;
+
+export const DebtProgress = Schema.Struct({
+  currentTotalBalanceCents: Cents,
+  peakTotalBalanceCents: Cents,
+  series: Schema.Array(DebtProgressPoint),
+  debts: Schema.Array(DebtProgressSeriesDebt),
+  milestones: Schema.Array(DebtMilestone),
+});
+export type DebtProgress = typeof DebtProgress.Type;
+
+export const DueDateStatus = Schema.Literals([
+  "paid",
+  "due_soon",
+  "overdue",
+  "upcoming",
+]);
+export type DueDateStatus = typeof DueDateStatus.Type;
+
+export const DebtDueDatePaymentSource = Schema.Literals(["transfer", "manual"]);
+export type DebtDueDatePaymentSource = typeof DebtDueDatePaymentSource.Type;
+
+export const DebtDueDateItem = Schema.Struct({
+  debtId: Schema.String,
+  debtName: Schema.String,
+  accountId: Schema.NullOr(Schema.String),
+  balanceCents: Cents,
+  minimumPaymentCents: Cents,
+  dueDay: Schema.Int,
+  effectiveDueDay: Schema.Int,
+  dueDate: IsoDate,
+  status: DueDateStatus,
+  paidSource: Schema.NullOr(DebtDueDatePaymentSource),
+  transferPaidCents: Cents,
+  markedPaidAt: Schema.NullOr(Schema.String),
+});
+export type DebtDueDateItem = typeof DebtDueDateItem.Type;
+
+export const DebtDueDates = Schema.Struct({
+  month: Schema.String,
+  asOfDate: IsoDate,
+  items: Schema.Array(DebtDueDateItem),
+});
+export type DebtDueDates = typeof DebtDueDates.Type;
+
+export const MarkDebtPaidInput = Schema.Struct({
+  month: Schema.optional(Schema.String),
+});
+export type MarkDebtPaidInput = typeof MarkDebtPaidInput.Type;

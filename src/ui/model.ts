@@ -11,6 +11,9 @@ import {
   CategorizationRule,
   Category,
   Debt,
+  DebtDueDateItem,
+  DebtDueDates,
+  DebtProgress,
   ImportFormat,
   ImportResult,
   MonthlyBudget,
@@ -82,6 +85,9 @@ export const Model = Schema.Struct({
 
   debts: Schema.Array(Debt),
   payoffPlan: Schema.NullOr(PayoffPlan),
+  debtProgress: Schema.NullOr(DebtProgress),
+  debtDueDates: Schema.NullOr(DebtDueDates),
+  dueDatesMonth: Schema.String,
   loadingDebts: Schema.Boolean,
   payoffStrategy: PayoffStrategy,
   payoffWindfallInput: Schema.String,
@@ -317,6 +323,9 @@ export const Message = UiSchema.TaggedEnum({
 
   LoadedDebts: { debts: Schema.Array(Debt) },
   LoadedPayoffPlan: { plan: PayoffPlan },
+  LoadedDebtProgress: { progress: DebtProgress },
+  LoadedDebtDueDates: { dueDates: DebtDueDates },
+  UpdatedDueDatesMonth: { value: Schema.String },
   SelectedPayoffStrategy: { strategy: PayoffStrategy },
   UpdatedPayoffWindfallInput: { value: Schema.String },
   UpdatedNewDebtName: { value: Schema.String },
@@ -338,6 +347,11 @@ export const Message = UiSchema.TaggedEnum({
   SubmittedEditDebt: {},
   ToggledDebtStatus: { debt: Debt },
   UpdatedDebt: { debt: Debt },
+  ClickedArchiveDebt: { debt: Debt },
+  ArchivedDebt: { debt: Debt },
+  ClickedMarkDebtPaid: { debtId: Schema.String, month: Schema.String },
+  ClickedUnmarkDebtPaid: { debtId: Schema.String, month: Schema.String },
+  UpdatedDebtDueDateItem: { item: DebtDueDateItem },
 });
 export type Message = typeof Message.Type;
 
@@ -415,6 +429,9 @@ export function initialModel(todayIso: string): Model {
 
     debts: [],
     payoffPlan: null,
+    debtProgress: null,
+    debtDueDates: null,
+    dueDatesMonth: "",
     loadingDebts: true,
     payoffStrategy: "avalanche",
     payoffWindfallInput: "",

@@ -162,6 +162,31 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
       `CREATE INDEX IF NOT EXISTS idx_debts_status ON debts(status)`,
     ],
   },
+  {
+    id: 8,
+    name: "008_debt_snapshots_and_due_dates",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS debt_balance_snapshots (
+        id TEXT PRIMARY KEY,
+        debt_id TEXT NOT NULL REFERENCES debts(id) ON DELETE CASCADE,
+        balance_cents INTEGER NOT NULL,
+        recorded_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_debt_snapshots_debt_time ON debt_balance_snapshots(debt_id, recorded_at ASC)`,
+      `CREATE TABLE IF NOT EXISTS debt_monthly_payments (
+        debt_id TEXT NOT NULL REFERENCES debts(id) ON DELETE CASCADE,
+        month TEXT NOT NULL,
+        marked_paid_at TEXT NOT NULL,
+        PRIMARY KEY (debt_id, month)
+      )`,
+      `INSERT INTO debt_balance_snapshots (id, debt_id, balance_cents, recorded_at)
+       SELECT id || '-init', id, balance_cents, updated_at
+       FROM debts
+       WHERE NOT EXISTS (
+         SELECT 1 FROM debt_balance_snapshots s WHERE s.debt_id = debts.id
+       )`,
+    ],
+  },
 ];
 
 export const runMigrations = Effect.gen(function* () {

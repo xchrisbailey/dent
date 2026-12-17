@@ -17,6 +17,7 @@ import type {
 import { isValidIsoMonth } from "../domain/validation.ts";
 import {
   ApplyRulesCmd,
+  ArchiveDebtCmd,
   ConfirmTransferCmd,
   CreateAccountCmd,
   CreateCategoryCmd,
@@ -33,6 +34,8 @@ import {
   LoadBackupStatus,
   LoadBudgetTemplate,
   LoadCategories,
+  LoadDebtDueDates,
+  LoadDebtProgress,
   LoadDebts,
   LoadMonthlyBudget,
   LoadPayoffPlan,
@@ -42,6 +45,7 @@ import {
   LoadTransferCandidates,
   LoginWithPasskeyCmd,
   LogoutCmd,
+  MarkDebtPaidCmd,
   ReadImportFileCmd,
   RecategorizeTransactionCmd,
   RegisterPasskeyCmd,
@@ -49,6 +53,7 @@ import {
   RunBackupCmd,
   TogglePasskeyAuthCmd,
   UnlinkTransferCmd,
+  UnmarkDebtPaidCmd,
   UpdateAccountCmd,
   UpdateBudgetMonthOverrideCmd,
   UpdateBudgetTemplateCmd,
@@ -175,6 +180,31 @@ function makeLoadPayoffPlanCmd(model: Model) {
   });
 }
 
+function makeLoadDebtDueDatesCmd(model: Model) {
+  const trimmed = model.dueDatesMonth.trim();
+  return LoadDebtDueDates.make({
+    month: trimmed.length > 0 && isValidIsoMonth(trimmed) ? trimmed : "",
+  });
+}
+
+function refreshDebts<E, R, L>(
+  step: Component.Step<Model, Message, E, R, L>,
+  options?: { readonly includeList?: boolean; readonly includeBudget?: boolean },
+) {
+  const includeList = options?.includeList ?? true;
+  const next = includeList ? step.run(LoadDebts.make()) : step;
+  const withPlan = next.run(
+    makeLoadPayoffPlanCmd(next.model),
+    LoadDebtProgress.make(),
+    makeLoadDebtDueDatesCmd(next.model),
+  );
+  return options?.includeBudget
+    ? withPlan.run(
+        LoadMonthlyBudget.make({ month: activeBudgetMonth(withPlan.model) }),
+      )
+    : withPlan;
+}
+
 function parseDebtFormFields(fields: {
   readonly name: string;
   readonly accountId: string;
@@ -255,12 +285,12 @@ function refreshBudget<E, R, L>(
 function refreshAfterTransactionChange<E, R, L>(
   step: Component.Step<Model, Message, E, R, L>,
 ) {
-  const next = step
-    .run(LoadTransferCandidates.make())
-    .run(LoadSpendingSummary.make({ month: step.model.summaryMonth }))
-    .run(LoadMonthlyBudget.make({ month: activeBudgetMonth(step.model) }))
-    .run(LoadDebts.make())
-    .run(makeLoadPayoffPlanCmd(step.model));
+  const next = refreshDebts(
+    step
+      .run(LoadTransferCandidates.make())
+      .run(LoadSpendingSummary.make({ month: step.model.summaryMonth })),
+    { includeBudget: true },
+  );
   const txCmds = refreshTransactionsForTab(next.model);
   return txCmds.length > 0 ? next.run(...txCmds) : next;
 }
@@ -358,16 +388,16 @@ export const DentApp = Html.component({
         });
         return locked
           ? next
-          : next.run(
-              LoadAccounts.make(),
-              LoadCategories.make({ includeArchived: true }),
-              LoadRules.make(),
-              LoadTransferCandidates.make(),
-              LoadSpendingSummary.make({ month: next.model.summaryMonth }),
-              LoadBudgetTemplate.make(),
-              LoadMonthlyBudget.make({ month: next.model.budgetMonth }),
-              LoadDebts.make(),
-              makeLoadPayoffPlanCmd(next.model),
+          : refreshDebts(
+              next.run(
+                LoadAccounts.make(),
+                LoadCategories.make({ includeArchived: true }),
+                LoadRules.make(),
+                LoadTransferCandidates.make(),
+                LoadSpendingSummary.make({ month: next.model.summaryMonth }),
+                LoadBudgetTemplate.make(),
+                LoadMonthlyBudget.make({ month: next.model.budgetMonth }),
+              ),
             );
       },
 
@@ -389,7 +419,7 @@ export const DentApp = Html.component({
           return refreshBudget(next);
         }
         if (tab === "debts") {
-          return next.run(LoadDebts.make(), makeLoadPayoffPlanCmd(next.model));
+          return refreshDebts(next);
         }
         if (tab === "transactions") {
           return next.run(
@@ -454,25 +484,25 @@ export const DentApp = Html.component({
         ),
 
       LoggedIn: ({ authStatus }) =>
-        $.evolve({
-          authStatus,
-          busyPasskey: false,
-          loadingAccounts: true,
-          loadingCategories: true,
-          loadingRules: true,
-          loadingBudget: true,
-          loadingDebts: true,
-          error: null,
-        }).run(
-          LoadAccounts.make(),
-          LoadCategories.make({ includeArchived: true }),
-          LoadRules.make(),
-          LoadTransferCandidates.make(),
-          LoadSpendingSummary.make({ month: $.model.summaryMonth }),
-          LoadBudgetTemplate.make(),
-          LoadMonthlyBudget.make({ month: $.model.budgetMonth }),
-          LoadDebts.make(),
-          makeLoadPayoffPlanCmd($.model),
+        refreshDebts(
+          $.evolve({
+            authStatus,
+            busyPasskey: false,
+            loadingAccounts: true,
+            loadingCategories: true,
+            loadingRules: true,
+            loadingBudget: true,
+            loadingDebts: true,
+            error: null,
+          }).run(
+            LoadAccounts.make(),
+            LoadCategories.make({ includeArchived: true }),
+            LoadRules.make(),
+            LoadTransferCandidates.make(),
+            LoadSpendingSummary.make({ month: $.model.summaryMonth }),
+            LoadBudgetTemplate.make(),
+            LoadMonthlyBudget.make({ month: $.model.budgetMonth }),
+          ),
         ),
 
       ClickedLogout: () =>
@@ -497,6 +527,8 @@ export const DentApp = Html.component({
           templateCategoryDrafts: [],
           debts: [],
           payoffPlan: null,
+          debtProgress: null,
+          debtDueDates: null,
           editingDebtId: null,
           selectedAccountId: null,
           backupStatus: null,
@@ -715,13 +747,15 @@ export const DentApp = Html.component({
       },
 
       UpdatedAccount: ({ account }) =>
-        $.evolve({
-          accounts: $.model.accounts.map((a) =>
-            a.id === account.id ? account : a,
-          ),
-          editingAccountId: null,
-          error: null,
-        }).run(LoadDebts.make(), makeLoadPayoffPlanCmd($.model)),
+        refreshDebts(
+          $.evolve({
+            accounts: $.model.accounts.map((a) =>
+              a.id === account.id ? account : a,
+            ),
+            editingAccountId: null,
+            error: null,
+          }),
+        ),
 
       UpdatedNewTxDate: ({ value }) =>
         $.evolve({ newTxDate: value, error: null }),
@@ -1319,18 +1353,18 @@ export const DentApp = Html.component({
       },
 
       CompletedImport: ({ result }) =>
-        $.evolve({
-          importing: false,
-          importResult: result,
-          error: null,
-        }).run(
-          LoadAccounts.make(),
-          LoadAllTransactions.make(buildFilterQuery($.model)),
-          LoadTransferCandidates.make(),
-          LoadSpendingSummary.make({ month: $.model.summaryMonth }),
-          LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) }),
-          LoadDebts.make(),
-          makeLoadPayoffPlanCmd($.model),
+        refreshDebts(
+          $.evolve({
+            importing: false,
+            importResult: result,
+            error: null,
+          }).run(
+            LoadAccounts.make(),
+            LoadAllTransactions.make(buildFilterQuery($.model)),
+            LoadTransferCandidates.make(),
+            LoadSpendingSummary.make({ month: $.model.summaryMonth }),
+          ),
+          { includeBudget: true },
         ),
 
       ClearedImport: () =>
@@ -1455,6 +1489,25 @@ export const DentApp = Html.component({
           loadingDebts: false,
         }),
 
+      LoadedDebtProgress: ({ progress }) =>
+        $.evolve({
+          debtProgress: progress,
+        }),
+
+      LoadedDebtDueDates: ({ dueDates }) =>
+        $.evolve({
+          debtDueDates: dueDates,
+        }),
+
+      UpdatedDueDatesMonth: ({ value }) => {
+        const next = $.evolve({ dueDatesMonth: value, error: null });
+        const trimmed = value.trim();
+        if (trimmed === "" || isValidIsoMonth(trimmed)) {
+          return next.run(makeLoadDebtDueDatesCmd(next.model));
+        }
+        return next;
+      },
+
       SelectedPayoffStrategy: ({ strategy }) => {
         const next = $.evolve({ payoffStrategy: strategy, error: null });
         return next.run(makeLoadPayoffPlanCmd(next.model));
@@ -1503,18 +1556,18 @@ export const DentApp = Html.component({
       },
 
       CreatedDebt: ({ debt }) =>
-        $.evolve({
-          debts: [...$.model.debts, debt],
-          newDebtName: "",
-          newDebtAccountId: "",
-          newDebtBalance: "",
-          newDebtApr: "",
-          newDebtMinimum: "",
-          newDebtDueDay: "15",
-          error: null,
-        }).run(
-          makeLoadPayoffPlanCmd($.model),
-          LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) }),
+        refreshDebts(
+          $.evolve({
+            debts: [...$.model.debts, debt],
+            newDebtName: "",
+            newDebtAccountId: "",
+            newDebtBalance: "",
+            newDebtApr: "",
+            newDebtMinimum: "",
+            newDebtDueDay: "15",
+            error: null,
+          }),
+          { includeList: false, includeBudget: true },
         ),
 
       StartedEditDebt: ({ debt }) =>
@@ -1576,14 +1629,57 @@ export const DentApp = Html.component({
         ),
 
       UpdatedDebt: ({ debt }) =>
-        $.evolve({
-          debts: $.model.debts.map((d) => (d.id === debt.id ? debt : d)),
-          editingDebtId: null,
-          error: null,
-        }).run(
-          makeLoadPayoffPlanCmd($.model),
-          LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) }),
+        refreshDebts(
+          $.evolve({
+            debts: $.model.debts.map((d) => (d.id === debt.id ? debt : d)),
+            editingDebtId: null,
+            error: null,
+          }),
+          { includeList: false, includeBudget: true },
         ),
+
+      ClickedArchiveDebt: ({ debt }) =>
+        $.evolve({ error: null, notice: null }).run(
+          ArchiveDebtCmd.make({ id: debt.id }),
+        ),
+
+      ArchivedDebt: ({ debt }) =>
+        refreshDebts(
+          $.evolve({
+            debts: $.model.debts.map((d) => (d.id === debt.id ? debt : d)),
+            editingDebtId:
+              $.model.editingDebtId === debt.id ? null : $.model.editingDebtId,
+            error: null,
+            notice: `Archived "${debt.name}" as paid off.`,
+          }),
+          { includeList: false, includeBudget: true },
+        ),
+
+      ClickedMarkDebtPaid: ({ debtId, month }) =>
+        $.evolve({ error: null }).run(
+          MarkDebtPaidCmd.make({ id: debtId, month }),
+        ),
+
+      ClickedUnmarkDebtPaid: ({ debtId, month }) =>
+        $.evolve({ error: null }).run(
+          UnmarkDebtPaidCmd.make({ id: debtId, month }),
+        ),
+
+      UpdatedDebtDueDateItem: ({ item }) => {
+        const prev = $.model.debtDueDates;
+        const nextDueDates = prev
+          ? {
+              ...prev,
+              items: prev.items.map((existing) =>
+                existing.debtId === item.debtId ? item : existing,
+              ),
+            }
+          : prev;
+        return $.evolve({
+          debtDueDates: nextDueDates,
+          error: null,
+        }).run(makeLoadDebtDueDatesCmd($.model));
+      },
     }),
 
   view: (h, model) => {

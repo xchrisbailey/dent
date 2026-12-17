@@ -18,6 +18,9 @@ import type {
   CreateRuleInput,
   CreateTransactionInput,
   Debt,
+  DebtDueDateItem,
+  DebtDueDates,
+  DebtProgress,
   ImportCsvInput,
   ImportOfxInput,
   ImportResult,
@@ -162,6 +165,19 @@ export interface ApiClientShape {
     readonly month?: string;
     readonly monthlySurplusCents?: number;
   }) => Effect.Effect<PayoffPlan, Error>;
+  readonly getDebtProgress: () => Effect.Effect<DebtProgress, Error>;
+  readonly getDebtDueDates: (
+    month?: string,
+  ) => Effect.Effect<DebtDueDates, Error>;
+  readonly archiveDebt: (id: string) => Effect.Effect<Debt, Error>;
+  readonly markDebtPaid: (
+    id: string,
+    month?: string,
+  ) => Effect.Effect<DebtDueDateItem, Error>;
+  readonly unmarkDebtPaid: (
+    id: string,
+    month?: string,
+  ) => Effect.Effect<DebtDueDateItem, Error>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -415,6 +431,36 @@ export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
       const qs = params.toString();
       return requestJson<PayoffPlan>(
         qs.length > 0 ? `/api/payoff/plan?${qs}` : "/api/payoff/plan",
+      );
+    },
+    getDebtProgress: () => requestJson<DebtProgress>("/api/debts/progress"),
+    getDebtDueDates: (month) => {
+      const qs =
+        month && month.trim().length > 0
+          ? `?month=${encodeURIComponent(month.trim())}`
+          : "";
+      return requestJson<DebtDueDates>(`/api/debts/due-dates${qs}`);
+    },
+    archiveDebt: (id) =>
+      requestJson<Debt>(`/api/debts/${encodeURIComponent(id)}/archive`, {
+        method: "POST",
+      }),
+    markDebtPaid: (id, month) =>
+      requestJson<DebtDueDateItem>(
+        `/api/debts/${encodeURIComponent(id)}/mark-paid`,
+        {
+          method: "POST",
+          body: JSON.stringify(month ? { month } : {}),
+        },
+      ),
+    unmarkDebtPaid: (id, month) => {
+      const qs =
+        month && month.trim().length > 0
+          ? `?month=${encodeURIComponent(month.trim())}`
+          : "";
+      return requestJson<DebtDueDateItem>(
+        `/api/debts/${encodeURIComponent(id)}/mark-paid${qs}`,
+        { method: "DELETE" },
       );
     },
   });
