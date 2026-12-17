@@ -139,7 +139,7 @@ describe("CSV and OFX import API", () => {
       -550,
     ]);
 
-    // Split Debit/Credit with ID column allowing two same-day identical charges with distinct IDs
+    // Split Debit/Credit with ID column allowing two same-day identical Transactions with distinct IDs
     const csvSplit = [
       "Posted Date,Payee,Debit,Credit,Tx ID",
       "12/12/2026,Subway,12.00,,tx-a",
@@ -245,9 +245,16 @@ describe("CSV and OFX import API", () => {
           <STMTTRN>
             <TRNTYPE>CREDIT</TRNTYPE>
             <DTPOSTED>20261215</DTPOSTED>
-            <TRNAMT>25.00</TRNAMT>
+            <TRNAMT>25.0000</TRNAMT>
             <FITID>FIT-3</FITID>
-            <MEMO>Refund &amp; Credit</MEMO>
+            <NAME>Straße Café</NAME>
+          </STMTTRN>
+          <STMTTRN>
+            <TRNTYPE>CREDIT</TRNTYPE>
+            <DTPOSTED>20261216</DTPOSTED>
+            <TRNAMT>10.00</TRNAMT>
+            <FITID>FIT-4</FITID>
+            <MEMO>Refund &amp; Credit &amp;lt;tag&amp;gt;</MEMO>
           </STMTTRN>
         </BANKTRANLIST>
       </STMTRS>
@@ -262,18 +269,21 @@ describe("CSV and OFX import API", () => {
       { content: ofxXml },
     );
     expect(res2.status).toBe(200);
-    expect(res2.data.addedCount).toBe(1);
+    expect(res2.data.addedCount).toBe(2);
     expect(res2.data.skippedCount).toBe(1);
     expect(res2.data.errorCount).toBe(0);
-    expect(res2.data.addedTransactions[0].merchant).toBe("Refund & Credit");
+    expect(res2.data.addedTransactions.map((t: any) => t.merchant)).toEqual([
+      "Refund & Credit &lt;tag&gt;",
+      "Straße Café",
+    ]);
 
     const accAfter = await jsonRequest(
       app,
       "GET",
       `/api/accounts/${checking.data.id}`,
     );
-    // 50000 - 500 - 500 + 2500 = 51500
-    expect(accAfter.data.balanceCents).toBe(51500);
+    // 50000 - 500 - 500 + 2500 + 1000 = 52500
+    expect(accAfter.data.balanceCents).toBe(52500);
   });
 
   test("preserves manual Category & Transfer edits on re-import, applies merchant rules, and detects Transfer candidates", async () => {

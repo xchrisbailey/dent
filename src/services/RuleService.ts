@@ -86,6 +86,10 @@ export class RuleService extends Context.Service<
     readonly matchCategoryId: (
       merchant: string,
     ) => Effect.Effect<string | null, SqlError>;
+    readonly loadMatcher: () => Effect.Effect<
+      (merchant: string) => string | null,
+      SqlError
+    >;
     readonly applyRules: () => Effect.Effect<ApplyRulesResult, SqlError>;
   }
 >()("RuleService") {
@@ -235,6 +239,14 @@ export class RuleService extends Context.Service<
           Effect.map((rules) => findMatchingCategoryId(merchant, rules)),
         );
 
+      const loadMatcher = () =>
+        listActiveRules().pipe(
+          Effect.map(
+            (rules) => (merchant: string) =>
+              findMatchingCategoryId(merchant, rules),
+          ),
+        );
+
       const applyRules = () =>
         sql.withTransaction(
           Effect.gen(function* () {
@@ -274,6 +286,7 @@ export class RuleService extends Context.Service<
         reorder,
         remove,
         matchCategoryId,
+        loadMatcher,
         applyRules,
       });
     }),

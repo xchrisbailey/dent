@@ -1,5 +1,6 @@
 import { parseUsdToCents } from "./money.ts";
 import type { CsvColumnMapping, ImportRowError } from "./schemas.ts";
+import { isValidCalendarDate } from "./validation.ts";
 
 export interface ParsedImportTransaction {
   readonly rowNumber: number;
@@ -52,15 +53,7 @@ function formatValidatedDate(
   month: number,
   day: number,
 ): string | null {
-  if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) {
-    return null;
-  }
-  const check = new Date(Date.UTC(year, month - 1, day));
-  if (
-    check.getUTCFullYear() !== year ||
-    check.getUTCMonth() + 1 !== month ||
-    check.getUTCDate() !== day
-  ) {
+  if (!isValidCalendarDate(year, month, day)) {
     return null;
   }
   return `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
@@ -108,6 +101,15 @@ export function parseImportAmountCents(raw: string): number | null {
   } else if (trimmed.startsWith("$+")) {
     if (negativeParens) return null;
     trimmed = `+$${trimmed.slice(2)}`;
+  }
+
+  // Trim trailing fractional zeros beyond 2 decimals (e.g. OFX -42.5000 -> -42.50)
+  const dotIdx = trimmed.indexOf(".");
+  if (dotIdx !== -1) {
+    const frac = trimmed.slice(dotIdx + 1);
+    if (frac.length > 2 && /^\d{2}0+$/.test(frac)) {
+      trimmed = `${trimmed.slice(0, dotIdx + 3)}`;
+    }
   }
 
   const cents = parseUsdToCents(trimmed);
@@ -339,26 +341,31 @@ function buildHeaderIndex(
   return index;
 }
 
+interface CsvAmountColumns {
+  readonly amountIdx: number | undefined;
+  readonly debitIdx: number | undefined;
+  readonly creditIdx: number | undefined;
+  readonly invertSign: boolean;
+}
+
 function resolveCsvAmount(
   row: ReadonlyArray<string>,
-  amountIdx: number | undefined,
-  debitIdx: number | undefined,
-  creditIdx: number | undefined,
-  invertSign: boolean,
+  cols: CsvAmountColumns,
 ): { readonly amountCents: number } | { readonly error: string } {
-  if (amountIdx !== undefined) {
-    const raw = row[amountIdx] ?? "";
+  if (cols.amountIdx !== undefined) {
+    const raw = row[cols.amountIdx] ?? "";
     const parsed = parseImportAmountCents(raw);
     if (parsed === null) {
       return { error: `Invalid amount "${raw.trim()}"` };
     }
-    const signed = invertSign ? -parsed : parsed;
+    const signed = cols.invertSign ? -parsed : parsed;
     return { amountCents: signed === 0 ? 0 : signed };
   }
 
-  const rawDebit = debitIdx !== undefined ? (row[debitIdx] ?? "").trim() : "";
+  const rawDebit =
+    cols.debitIdx !== undefined ? (row[cols.debitIdx] ?? "").trim() : "";
   const rawCredit =
-    creditIdx !== undefined ? (row[creditIdx] ?? "").trim() : "";
+    cols.creditIdx !== undefined ? (row[cols.creditIdx] ?? "").trim() : "";
 
   if (rawDebit.length === 0 && rawCredit.length === 0) {
     return { error: "Missing debit or credit amount" };
@@ -386,6 +393,20 @@ function resolveCsvAmount(
   return { amountCents: Math.abs(creditCents) };
 }
 
+function resolveMappedHeader(
+  headerIndex: ReadonlyMap<string, number>,
+  columnName: string | undefined,
+  label: string,
+): { readonly idx: number | undefined } | { readonly error: string } {
+  const trimmed = columnName?.trim() ?? "";
+  if (trimmed.length === 0) return { idx: undefined };
+  const idx = headerIndex.get(trimmed);
+  if (idx === undefined) {
+    return { error: `${label} column "${columnName}" not found in CSV headers` };
+  }
+  return { idx };
+}
+
 /** Parses CSV statement text according to a column mapping with row-level error reporting. */
 export function parseCsvTransactions(
   content: string,
@@ -400,111 +421,72 @@ export function parseCsvTransactions(
   }
 
   const headerIndex = buildHeaderIndex(rows[0]!);
-  const dateIdx = headerIndex.get(mapping.dateColumn.trim());
-  if (dateIdx === undefined) {
-    return {
-      transactions: [],
-      errors: [
-        {
-          rowNumber: 1,
-          message: `Date column "${mapping.dateColumn}" not found in CSV headers`,
-        },
-      ],
-    };
+  const headerError = (message: string): ParsedImportBatch => ({
+    transactions: [],
+    errors: [{ rowNumber: 1, message }],
+  });
+
+  if (mapping.dateColumn.trim().length === 0) {
+    return headerError("Date column mapping is required");
+  }
+  if (mapping.merchantColumn.trim().length === 0) {
+    return headerError("Merchant column mapping is required");
   }
 
-  const merchantIdx = headerIndex.get(mapping.merchantColumn.trim());
-  if (merchantIdx === undefined) {
-    return {
-      transactions: [],
-      errors: [
-        {
-          rowNumber: 1,
-          message: `Merchant column "${mapping.merchantColumn}" not found in CSV headers`,
-        },
-      ],
-    };
+  const dateRes = resolveMappedHeader(headerIndex, mapping.dateColumn, "Date");
+  if ("error" in dateRes) return headerError(dateRes.error);
+
+  const merchantRes = resolveMappedHeader(
+    headerIndex,
+    mapping.merchantColumn,
+    "Merchant",
+  );
+  if ("error" in merchantRes) return headerError(merchantRes.error);
+
+  const amountRes = resolveMappedHeader(
+    headerIndex,
+    mapping.amountColumn,
+    "Amount",
+  );
+  if ("error" in amountRes) return headerError(amountRes.error);
+
+  const debitRes = resolveMappedHeader(
+    headerIndex,
+    mapping.debitColumn,
+    "Debit",
+  );
+  if ("error" in debitRes) return headerError(debitRes.error);
+
+  const creditRes = resolveMappedHeader(
+    headerIndex,
+    mapping.creditColumn,
+    "Credit",
+  );
+  if ("error" in creditRes) return headerError(creditRes.error);
+
+  const idRes = resolveMappedHeader(headerIndex, mapping.idColumn, "ID");
+  if ("error" in idRes) return headerError(idRes.error);
+
+  if (
+    amountRes.idx === undefined &&
+    debitRes.idx === undefined &&
+    creditRes.idx === undefined
+  ) {
+    return headerError("Specify an Amount column or Debit/Credit columns");
   }
 
-  const hasAmountCol =
-    mapping.amountColumn !== undefined && mapping.amountColumn.trim().length > 0;
-  const hasDebitCol =
-    mapping.debitColumn !== undefined && mapping.debitColumn.trim().length > 0;
-  const hasCreditCol =
-    mapping.creditColumn !== undefined && mapping.creditColumn.trim().length > 0;
-
-  const amountIdx = hasAmountCol
-    ? headerIndex.get(mapping.amountColumn!.trim())
-    : undefined;
-  const debitIdx = hasDebitCol
-    ? headerIndex.get(mapping.debitColumn!.trim())
-    : undefined;
-  const creditIdx = hasCreditCol
-    ? headerIndex.get(mapping.creditColumn!.trim())
-    : undefined;
-
-  if (hasAmountCol && amountIdx === undefined) {
-    return {
-      transactions: [],
-      errors: [
-        {
-          rowNumber: 1,
-          message: `Amount column "${mapping.amountColumn}" not found in CSV headers`,
-        },
-      ],
-    };
-  }
-  if (!hasAmountCol && !hasDebitCol && !hasCreditCol) {
-    return {
-      transactions: [],
-      errors: [
-        {
-          rowNumber: 1,
-          message: "Specify an Amount column or Debit/Credit columns",
-        },
-      ],
-    };
-  }
-  if (hasDebitCol && debitIdx === undefined) {
-    return {
-      transactions: [],
-      errors: [
-        {
-          rowNumber: 1,
-          message: `Debit column "${mapping.debitColumn}" not found in CSV headers`,
-        },
-      ],
-    };
-  }
-  if (hasCreditCol && creditIdx === undefined) {
-    return {
-      transactions: [],
-      errors: [
-        {
-          rowNumber: 1,
-          message: `Credit column "${mapping.creditColumn}" not found in CSV headers`,
-        },
-      ],
-    };
-  }
-
-  const idColName = mapping.idColumn?.trim() ?? "";
-  const idIdx = idColName.length > 0 ? headerIndex.get(idColName) : undefined;
-  if (idColName.length > 0 && idIdx === undefined) {
-    return {
-      transactions: [],
-      errors: [
-        {
-          rowNumber: 1,
-          message: `ID column "${mapping.idColumn}" not found in CSV headers`,
-        },
-      ],
-    };
-  }
+  const dateIdx = dateRes.idx!;
+  const merchantIdx = merchantRes.idx!;
+  const idIdx = idRes.idx;
+  const amountCols: CsvAmountColumns = {
+    amountIdx: amountRes.idx,
+    debitIdx: debitRes.idx,
+    creditIdx: creditRes.idx,
+    invertSign: mapping.invertSign === true,
+  };
 
   const transactions: ParsedImportTransaction[] = [];
   const errors: ImportRowError[] = [];
-  const invertSign = mapping.invertSign === true;
 
   for (let i = 1; i < rows.length; i++) {
     const row = rows[i]!;
@@ -529,13 +511,7 @@ export function parseCsvTransactions(
       continue;
     }
 
-    const resolvedAmount = resolveCsvAmount(
-      row,
-      amountIdx,
-      debitIdx,
-      creditIdx,
-      invertSign,
-    );
+    const resolvedAmount = resolveCsvAmount(row, amountCols);
     if ("error" in resolvedAmount) {
       errors.push({ rowNumber, message: resolvedAmount.error });
       continue;
@@ -554,25 +530,33 @@ export function parseCsvTransactions(
   return { transactions, errors };
 }
 
+const XML_ENTITY_MAP: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
 function decodeXmlEntities(raw: string): string {
-  return raw
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, dec) => {
-      const code = Number(dec);
-      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : "";
-    })
-    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => {
-      const code = Number.parseInt(hex, 16);
-      return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
-        ? String.fromCodePoint(code)
-        : "";
-    });
+  return raw.replace(
+    /&(amp|lt|gt|quot|apos|#(\d+)|#x([0-9a-fA-F]+));/g,
+    (_, name: string, dec?: string, hex?: string) => {
+      if (dec !== undefined) {
+        const code = Number(dec);
+        return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : "";
+      }
+      if (hex !== undefined) {
+        const code = Number.parseInt(hex, 16);
+        return Number.isInteger(code) && code >= 0 && code <= 0x10ffff
+          ? String.fromCodePoint(code)
+          : "";
+      }
+      return XML_ENTITY_MAP[name] ?? "";
+    },
+  );
 }
 
 function extractOfxTag(block: string, tagName: string): string | null {
@@ -595,11 +579,10 @@ function parseOfxDate(raw: string): string | null {
 
 /** Parses OFX 1.x SGML and OFX 2.x XML <STMTTRN> records with row-level error reporting. */
 export function parseOfxTransactions(content: string): ParsedImportBatch {
-  const upper = content.toUpperCase();
-  const ofxIndex = upper.indexOf("<OFX");
-  const firstStmtIndex = upper.indexOf("<STMTTRN>");
+  const ofxMatch = /<OFX[\s>]/i.exec(content);
+  const firstStmtMatch = /<STMTTRN>/i.exec(content);
 
-  if (ofxIndex === -1 && firstStmtIndex === -1) {
+  if (!ofxMatch && !firstStmtMatch) {
     return {
       transactions: [],
       errors: [
@@ -608,30 +591,42 @@ export function parseOfxTransactions(content: string): ParsedImportBatch {
     };
   }
 
-  const startOffset =
-    firstStmtIndex !== -1 ? firstStmtIndex : Math.max(0, ofxIndex);
+  const startOffset = firstStmtMatch
+    ? firstStmtMatch.index
+    : Math.max(0, ofxMatch!.index);
   const body = content.slice(startOffset);
-  const upperBody = body.toUpperCase();
 
   const blocks: string[] = [];
+  const openTagRe = /<STMTTRN>/gi;
+  const closeTagRe = /<\/STMTTRN>/gi;
   let cursor = 0;
-  while (cursor < upperBody.length) {
-    const openIdx = upperBody.indexOf("<STMTTRN>", cursor);
-    if (openIdx === -1) break;
-    const contentStart = openIdx + "<STMTTRN>".length;
-    const closeIdx = upperBody.indexOf("</STMTTRN>", contentStart);
-    const nextOpenIdx = upperBody.indexOf("<STMTTRN>", contentStart);
-    const endIdx =
-      closeIdx !== -1 && (nextOpenIdx === -1 || closeIdx < nextOpenIdx)
-        ? closeIdx
-        : nextOpenIdx !== -1
-          ? nextOpenIdx
-          : upperBody.length;
+
+  while (cursor < body.length) {
+    openTagRe.lastIndex = cursor;
+    const openMatch = openTagRe.exec(body);
+    if (!openMatch) break;
+
+    const contentStart = openMatch.index + openMatch[0].length;
+    openTagRe.lastIndex = contentStart;
+    const nextOpenMatch = openTagRe.exec(body);
+
+    closeTagRe.lastIndex = contentStart;
+    const closeMatch = closeTagRe.exec(body);
+
+    const hasCloseBeforeNext =
+      closeMatch !== null &&
+      (nextOpenMatch === null || closeMatch.index < nextOpenMatch.index);
+
+    const endIdx = hasCloseBeforeNext
+      ? closeMatch!.index
+      : nextOpenMatch !== null
+        ? nextOpenMatch.index
+        : body.length;
+
     blocks.push(body.slice(contentStart, endIdx));
-    cursor =
-      closeIdx !== -1 && closeIdx === endIdx
-        ? closeIdx + "</STMTTRN>".length
-        : endIdx;
+    cursor = hasCloseBeforeNext
+      ? closeMatch!.index + closeMatch![0].length
+      : endIdx;
   }
 
   const transactions: ParsedImportTransaction[] = [];

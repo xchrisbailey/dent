@@ -17,7 +17,11 @@ import {
   ValidationError,
 } from "../domain/schemas.ts";
 import { RuleService } from "./RuleService.ts";
-import { rowToTransaction, type TransactionRow } from "./transactionRow.ts";
+import {
+  ensureAccountExistsWithSql,
+  rowToTransaction,
+  type TransactionRow,
+} from "./transactionRow.ts";
 import { detectCandidatesWithSql } from "./TransferService.ts";
 
 interface PreparedImportRow {
@@ -28,12 +32,20 @@ interface PreparedImportRow {
   readonly importFingerprint: string | null;
 }
 
-function validateCsvMapping(input: ImportCsvInput): Effect.Effect<void, ValidationError> {
-  if (input.content.trim().length === 0) {
+function validateNonEmptyContent(
+  content: string,
+): Effect.Effect<void, ValidationError> {
+  if (content.trim().length === 0) {
     return Effect.fail(
       new ValidationError({ message: "Import content cannot be empty" }),
     );
   }
+  return Effect.void;
+}
+
+function validateCsvMapping(
+  input: ImportCsvInput,
+): Effect.Effect<void, ValidationError> {
   if (input.mapping.dateColumn.trim().length === 0) {
     return Effect.fail(
       new ValidationError({ message: "Date column mapping is required" }),
@@ -89,27 +101,12 @@ export class ImportService extends Context.Service<
       const clock = yield* Clock.Clock;
       const rules = yield* RuleService;
 
-      const ensureAccountExists = (accountId: string) =>
-        Effect.gen(function* () {
-          const rows = yield* sql<{ readonly id: string }>`
-            SELECT id FROM accounts WHERE id = ${accountId}
-          `;
-          if (!rows[0]) {
-            return yield* new AccountNotFoundError({ accountId });
-          }
-        });
-
       const persistParsedBatch = (
         accountId: string,
         format: ImportFormat,
         parsed: ParsedImportBatch,
-      ): Effect.Effect<
-        ImportResult,
-        AccountNotFoundError | SqlError
-      > =>
+      ): Effect.Effect<ImportResult, AccountNotFoundError | SqlError> =>
         Effect.gen(function* () {
-          yield* ensureAccountExists(accountId);
-
           const prepared: PreparedImportRow[] = yield* Effect.promise(() =>
             Promise.all(
               parsed.transactions.map(async (tx) => ({
@@ -134,16 +131,15 @@ export class ImportService extends Context.Service<
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              yield* ensureAccountExists(accountId);
+              yield* ensureAccountExistsWithSql(sql, accountId);
 
+              const matchCategory = yield* rules.loadMatcher();
               const insertedIds: string[] = [];
               let skippedCount = 0;
               let addedCents = 0;
 
               for (const row of prepared) {
-                const matchedCategoryId = yield* rules.matchCategoryId(
-                  row.merchant,
-                );
+                const matchedCategoryId = matchCategory(row.merchant);
                 const id = crypto.randomUUID();
                 const inserted = yield* sql<{ readonly id: string }>`
                   INSERT INTO transactions (
@@ -196,16 +192,14 @@ export class ImportService extends Context.Service<
                 `;
                 yield* detectCandidatesWithSql(sql);
 
-                const insertedSet = new Set(insertedIds);
-                const accountRows = yield* sql<TransactionRow>`
+                const insertedJson = JSON.stringify(insertedIds);
+                const insertedRows = yield* sql<TransactionRow>`
                   SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
                   FROM transactions
-                  WHERE account_id = ${accountId}
+                  WHERE id IN (SELECT value FROM json_each(${insertedJson}))
                   ORDER BY date DESC, created_at DESC, rowid DESC
                 `;
-                addedTransactions = accountRows
-                  .filter((r) => insertedSet.has(r.id))
-                  .map(rowToTransaction);
+                addedTransactions = insertedRows.map(rowToTransaction);
               }
 
               return {
@@ -223,6 +217,7 @@ export class ImportService extends Context.Service<
 
       const importCsv = (accountId: string, input: ImportCsvInput) =>
         Effect.gen(function* () {
+          yield* validateNonEmptyContent(input.content);
           yield* validateCsvMapping(input);
           const parsed = parseCsvTransactions(input.content, input.mapping);
           return yield* persistParsedBatch(accountId, "csv", parsed);
@@ -230,11 +225,7 @@ export class ImportService extends Context.Service<
 
       const importOfx = (accountId: string, input: ImportOfxInput) =>
         Effect.gen(function* () {
-          if (input.content.trim().length === 0) {
-            return yield* new ValidationError({
-              message: "Import content cannot be empty",
-            });
-          }
+          yield* validateNonEmptyContent(input.content);
           const parsed = parseOfxTransactions(input.content);
           return yield* persistParsedBatch(accountId, "ofx", parsed);
         });

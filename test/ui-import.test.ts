@@ -332,18 +332,30 @@ describe("DentApp Import UI", () => {
           "Ref",
         );
 
+        // Editing CSV rows preserves manual mapping when headers remain unchanged
+        yield* play.type(
+          HtmlLocator.label("Or paste CSV / OFX content"),
+          `${csvSplit}\n2026-12-14,Cafe,4.00,,id-3`,
+        );
+        yield* play.expect(HtmlLocator.label("Debit column")).toHaveValue("ColA");
+        yield* play.expect(HtmlLocator.label("Credit column")).toHaveValue("ColB");
+
         yield* play.click(
           HtmlLocator.role("button", { name: "Import Transactions" }),
         );
 
-        yield* play.expect(Locator.text("Added: 2")).toExist();
+        yield* play.expect(Locator.text("Added: 3")).toExist();
         yield* play.expect(Locator.text("Errors: 0")).toExist();
 
-        // Clear resets textarea and results
+        // Clear resets textarea, format, and results
+        yield* play.change(HtmlLocator.label("File Format"), "ofx");
         yield* play.click(HtmlLocator.role("button", { name: "Clear" }));
         yield* play
           .expect(HtmlLocator.label("Or paste CSV / OFX content"))
           .toHaveValue("");
+        yield* play
+          .expect(HtmlLocator.label("File Format"))
+          .toHaveValue("csv");
       }),
     );
   });

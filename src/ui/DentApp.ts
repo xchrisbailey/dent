@@ -43,7 +43,14 @@ import {
   UpdateRuleCmd,
   UpdateTransactionKindCmd,
 } from "./commands.ts";
-import { initialModel, isLoginRequired, Message, Model } from "./model.ts";
+import {
+  emptyImportState,
+  initialModel,
+  isLoginRequired,
+  Message,
+  Model,
+  resolveImportAccountId,
+} from "./model.ts";
 import { renderAccountsView } from "./views/AccountsView.ts";
 import { renderCategoriesRulesView } from "./views/CategoriesRulesView.ts";
 import { renderImportView } from "./views/ImportView.ts";
@@ -121,7 +128,24 @@ function inferFormatFromFileName(fileName: string): ImportFormat | null {
   return null;
 }
 
-function buildCsvPreviewState(content: string) {
+function headersEqual(
+  a: ReadonlyArray<string>,
+  b: ReadonlyArray<string>,
+): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+function buildCsvPreviewState(
+  format: ImportFormat,
+  content: string,
+  prev?: Model,
+) {
+  if (format !== "csv") {
+    return {
+      importCsvHeaders: [] as string[],
+      importCsvPreviewRows: [] as string[][],
+    };
+  }
   const rows = parseCsvRaw(content);
   const headers = rows[0] ? [...rows[0]] : [];
   const previewRows = rows.slice(1, 6).map((r) => [...r]);
@@ -136,6 +160,17 @@ function buildCsvPreviewState(content: string) {
       importDebitColumn: "",
       importCreditColumn: "",
       importIdColumn: "",
+    };
+  }
+  // Preserve manual mapping when headers haven't changed and user already has mapped columns.
+  if (
+    prev &&
+    headersEqual(prev.importCsvHeaders, headers) &&
+    (prev.importDateColumn.length > 0 || prev.importMerchantColumn.length > 0)
+  ) {
+    return {
+      importCsvHeaders: headers,
+      importCsvPreviewRows: previewRows,
     };
   }
   const suggested = suggestCsvMapping(headers);
@@ -299,19 +334,7 @@ export const DentApp = Html.component({
           backupStatus: null,
           busyPasskey: false,
           importAccountId: "",
-          importFileName: null,
-          importContent: "",
-          importCsvHeaders: [],
-          importCsvPreviewRows: [],
-          importDateColumn: "",
-          importMerchantColumn: "",
-          importAmountColumn: "",
-          importDebitColumn: "",
-          importCreditColumn: "",
-          importIdColumn: "",
-          importInvertSign: false,
-          importing: false,
-          importResult: null,
+          ...emptyImportState(),
           error: null,
           notice: null,
         });
@@ -927,13 +950,7 @@ export const DentApp = Html.component({
         $.evolve({ importAccountId: value, error: null }),
 
       UpdatedImportFormat: ({ value }) => {
-        const preview =
-          value === "csv"
-            ? buildCsvPreviewState($.model.importContent)
-            : {
-                importCsvHeaders: [] as string[],
-                importCsvPreviewRows: [] as string[][],
-              };
+        const preview = buildCsvPreviewState(value, $.model.importContent, $.model);
         return $.evolve({
           importFormat: value,
           ...preview,
@@ -957,13 +974,7 @@ export const DentApp = Html.component({
       LoadedImportFile: ({ fileName, content }) => {
         const inferred = inferFormatFromFileName(fileName);
         const nextFormat = inferred ?? $.model.importFormat;
-        const preview =
-          nextFormat === "csv"
-            ? buildCsvPreviewState(content)
-            : {
-                importCsvHeaders: [] as string[],
-                importCsvPreviewRows: [] as string[][],
-              };
+        const preview = buildCsvPreviewState(nextFormat, content);
         return $.evolve({
           importFormat: nextFormat,
           importFileName: fileName,
@@ -984,13 +995,7 @@ export const DentApp = Html.component({
           $.model.importContent.trim().length === 0 && looksOfx
             ? ("ofx" as const)
             : $.model.importFormat;
-        const preview =
-          nextFormat === "csv"
-            ? buildCsvPreviewState(value)
-            : {
-                importCsvHeaders: [] as string[],
-                importCsvPreviewRows: [] as string[][],
-              };
+        const preview = buildCsvPreviewState(nextFormat, value, $.model);
         return $.evolve({
           importFormat: nextFormat,
           importContent: value,
@@ -1021,11 +1026,7 @@ export const DentApp = Html.component({
         }),
 
       SubmittedImport: () => {
-        const accountId =
-          $.model.importAccountId ||
-          $.model.selectedAccountId ||
-          $.model.accounts[0]?.id ||
-          "";
+        const accountId = resolveImportAccountId($.model);
         if (accountId.length === 0) {
           return $.evolve({ error: "Select an Account first." });
         }
@@ -1080,18 +1081,7 @@ export const DentApp = Html.component({
 
       ClearedImport: () =>
         $.evolve({
-          importFileName: null,
-          importContent: "",
-          importCsvHeaders: [],
-          importCsvPreviewRows: [],
-          importDateColumn: "",
-          importMerchantColumn: "",
-          importAmountColumn: "",
-          importDebitColumn: "",
-          importCreditColumn: "",
-          importIdColumn: "",
-          importInvertSign: false,
-          importResult: null,
+          ...emptyImportState(),
           error: null,
         }),
     }),

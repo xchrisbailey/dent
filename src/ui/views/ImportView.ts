@@ -1,6 +1,11 @@
 import type { Html } from "effect/ui/html";
 import type { ImportFormat } from "../../domain/schemas.ts";
-import { type ImportAmountMode, Message, type Model } from "../model.ts";
+import {
+  type ImportAmountMode,
+  Message,
+  type Model,
+  resolveImportAccountId,
+} from "../model.ts";
 
 function parseImportFormat(raw: string): ImportFormat {
   return raw === "ofx" ? "ofx" : "csv";
@@ -17,14 +22,15 @@ function renderColumnSelect(
   headers: ReadonlyArray<string>,
   value: string,
   onChange: (value: string) => Message,
-  includeNone = false,
+  noneLabel?: string,
 ) {
-  const options = includeNone
-    ? [
-        { value: "", label: "None (use fingerprint)" },
-        ...headers.map((col) => ({ value: col, label: col })),
-      ]
-    : headers.map((col) => ({ value: col, label: col }));
+  const options =
+    noneLabel !== undefined
+      ? [
+          { value: "", label: noneLabel },
+          ...headers.map((col) => ({ value: col, label: col })),
+        ]
+      : headers.map((col) => ({ value: col, label: col }));
 
   return h.div.class("field").children(
     h.label.attr("for", id).children(label),
@@ -44,11 +50,7 @@ function renderColumnSelect(
 }
 
 export function renderImportView(h: Html.H<Message>, model: Model) {
-  const resolvedAccountId =
-    model.importAccountId ||
-    model.selectedAccountId ||
-    model.accounts[0]?.id ||
-    "";
+  const resolvedAccountId = resolveImportAccountId(model);
 
   return h.div.class("import-layout").children(
     h.section.class("card").children(
@@ -153,6 +155,7 @@ export function renderImportView(h: Html.H<Message>, model: Model) {
                         model.importCsvHeaders,
                         model.importDateColumn,
                         (value) => Message.UpdatedImportDateColumn({ value }),
+                        "Select column...",
                       ),
                       renderColumnSelect(
                         h,
@@ -162,6 +165,7 @@ export function renderImportView(h: Html.H<Message>, model: Model) {
                         model.importMerchantColumn,
                         (value) =>
                           Message.UpdatedImportMerchantColumn({ value }),
+                        "Select column...",
                       ),
                     ),
                     h.div.class("field-row").children(
@@ -195,7 +199,7 @@ export function renderImportView(h: Html.H<Message>, model: Model) {
                         model.importCsvHeaders,
                         model.importIdColumn,
                         (value) => Message.UpdatedImportIdColumn({ value }),
-                        true,
+                        "None (use fingerprint)",
                       ),
                     ),
                     model.importAmountMode === "signed"
@@ -208,6 +212,7 @@ export function renderImportView(h: Html.H<Message>, model: Model) {
                             model.importAmountColumn,
                             (value) =>
                               Message.UpdatedImportAmountColumn({ value }),
+                            "Select column...",
                           ),
                           h.div.class("field checkbox-field").children(
                             h.input
@@ -235,6 +240,7 @@ export function renderImportView(h: Html.H<Message>, model: Model) {
                             model.importDebitColumn,
                             (value) =>
                               Message.UpdatedImportDebitColumn({ value }),
+                            "None",
                           ),
                           renderColumnSelect(
                             h,
@@ -244,6 +250,7 @@ export function renderImportView(h: Html.H<Message>, model: Model) {
                             model.importCreditColumn,
                             (value) =>
                               Message.UpdatedImportCreditColumn({ value }),
+                            "None",
                           ),
                         ),
                     model.importCsvPreviewRows.length > 0

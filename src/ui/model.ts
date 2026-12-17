@@ -255,6 +255,37 @@ export function isLoginRequired(model: Model): boolean {
   );
 }
 
+export function resolveImportAccountId(
+  model: Pick<Model, "importAccountId" | "selectedAccountId" | "accounts">,
+): string {
+  return (
+    model.importAccountId ||
+    model.selectedAccountId ||
+    model.accounts[0]?.id ||
+    ""
+  );
+}
+
+export function emptyImportState() {
+  return {
+    importFormat: "csv" as const,
+    importFileName: null as string | null,
+    importContent: "",
+    importCsvHeaders: [] as string[],
+    importCsvPreviewRows: [] as string[][],
+    importDateColumn: "",
+    importMerchantColumn: "",
+    importAmountMode: "signed" as const,
+    importAmountColumn: "",
+    importDebitColumn: "",
+    importCreditColumn: "",
+    importIdColumn: "",
+    importInvertSign: false,
+    importing: false,
+    importResult: null as ImportResult | null,
+  };
+}
+
 export function initialModel(todayIso: string): Model {
   return {
     activeTab: "accounts",
@@ -315,20 +346,6 @@ export function initialModel(todayIso: string): Model {
     editRuleCategoryId: "",
 
     importAccountId: "",
-    importFormat: "csv",
-    importFileName: null,
-    importContent: "",
-    importCsvHeaders: [],
-    importCsvPreviewRows: [],
-    importDateColumn: "",
-    importMerchantColumn: "",
-    importAmountMode: "signed",
-    importAmountColumn: "",
-    importDebitColumn: "",
-    importCreditColumn: "",
-    importIdColumn: "",
-    importInvertSign: false,
-    importing: false,
-    importResult: null,
+    ...emptyImportState(),
   };
 }

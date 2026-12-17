@@ -31,6 +31,30 @@ export function validateCents(
   return Effect.succeed(value);
 }
 
+/** Returns true when (year, month, day) represents a valid Gregorian calendar date. */
+export function isValidCalendarDate(
+  year: number,
+  month: number,
+  day: number,
+): boolean {
+  if (
+    year < 1000 ||
+    year > 9999 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31
+  ) {
+    return false;
+  }
+  const check = new Date(Date.UTC(year, month - 1, day));
+  return (
+    check.getUTCFullYear() === year &&
+    check.getUTCMonth() + 1 === month &&
+    check.getUTCDate() === day
+  );
+}
+
 export function validateIsoDate(
   raw: string,
 ): Effect.Effect<string, ValidationError> {
@@ -44,12 +68,7 @@ export function validateIsoDate(
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  const check = new Date(Date.UTC(year, month - 1, day));
-  if (
-    check.getUTCFullYear() !== year ||
-    check.getUTCMonth() + 1 !== month ||
-    check.getUTCDate() !== day
-  ) {
+  if (!isValidCalendarDate(year, month, day)) {
     return Effect.fail(
       new ValidationError({ message: "Date is not a valid calendar date" }),
     );
