@@ -2,6 +2,12 @@ import { Context, Effect, Layer } from "effect";
 import type {
   Account,
   ApplyRulesResult,
+  AuthActionResult,
+  AuthenticationOptionsResponse,
+  AuthenticationVerifyInput,
+  AuthStatus,
+  BackupRun,
+  BackupStatus,
   CategorizationRule,
   Category,
   ConfirmTransferInput,
@@ -9,7 +15,10 @@ import type {
   CreateCategoryInput,
   CreateRuleInput,
   CreateTransactionInput,
+  PasskeyCredentialInfo,
   RecategorizeTransactionInput,
+  RegistrationOptionsResponse,
+  RegistrationVerifyInput,
   ReorderRulesInput,
   SpendingSummary,
   Transaction,
@@ -18,6 +27,7 @@ import type {
   TransferCandidate,
   TransferPairResult,
   UpdateAccountInput,
+  UpdateAuthSettingsInput,
   UpdateCategoryInput,
   UpdateRuleInput,
 } from "../domain/schemas.ts";
@@ -41,6 +51,27 @@ export interface ApiClientShape {
     accountId: string,
     input: CreateTransactionInput,
   ) => Effect.Effect<Transaction, Error>;
+  readonly getAuthStatus: () => Effect.Effect<AuthStatus, Error>;
+  readonly startPasskeyRegistration: () => Effect.Effect<
+    RegistrationOptionsResponse,
+    Error
+  >;
+  readonly finishPasskeyRegistration: (
+    input: RegistrationVerifyInput,
+  ) => Effect.Effect<PasskeyCredentialInfo, Error>;
+  readonly startPasskeyAuthentication: () => Effect.Effect<
+    AuthenticationOptionsResponse,
+    Error
+  >;
+  readonly finishPasskeyAuthentication: (
+    input: AuthenticationVerifyInput,
+  ) => Effect.Effect<AuthActionResult, Error>;
+  readonly logout: () => Effect.Effect<AuthActionResult, Error>;
+  readonly updateAuthSettings: (
+    input: UpdateAuthSettingsInput,
+  ) => Effect.Effect<AuthStatus, Error>;
+  readonly getBackupStatus: () => Effect.Effect<BackupStatus, Error>;
+  readonly runBackup: () => Effect.Effect<BackupRun, Error>;
   readonly recategorizeTransaction: (
     id: string,
     input: RecategorizeTransactionInput,
@@ -170,6 +201,35 @@ export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
           body: JSON.stringify(input),
         },
       ),
+    getAuthStatus: () => requestJson<AuthStatus>("/api/auth/status"),
+    startPasskeyRegistration: () =>
+      requestJson<RegistrationOptionsResponse>("/api/auth/register/options", {
+        method: "POST",
+      }),
+    finishPasskeyRegistration: (input) =>
+      requestJson<PasskeyCredentialInfo>("/api/auth/register/verify", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    startPasskeyAuthentication: () =>
+      requestJson<AuthenticationOptionsResponse>("/api/auth/login/options", {
+        method: "POST",
+      }),
+    finishPasskeyAuthentication: (input) =>
+      requestJson<AuthActionResult>("/api/auth/login/verify", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    logout: () =>
+      requestJson<AuthActionResult>("/api/auth/logout", { method: "POST" }),
+    updateAuthSettings: (input) =>
+      requestJson<AuthStatus>("/api/settings/auth", {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    getBackupStatus: () => requestJson<BackupStatus>("/api/backups/status"),
+    runBackup: () =>
+      requestJson<BackupRun>("/api/backups/run", { method: "POST" }),
     recategorizeTransaction: (id, input) =>
       requestJson<Transaction>(
         `/api/transactions/${encodeURIComponent(id)}/category`,

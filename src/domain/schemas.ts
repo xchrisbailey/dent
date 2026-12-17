@@ -206,3 +206,81 @@ export class ValidationError extends Schema.TaggedError<ValidationError>()(
   "ValidationError",
   { message: Schema.String },
 ) {}
+
+export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError>()(
+  "UnauthorizedError",
+  { message: Schema.String },
+) {}
+
+export const PasskeyCredentialInfo = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  createdAt: Schema.String,
+  lastUsedAt: Schema.NullOr(Schema.String),
+});
+export type PasskeyCredentialInfo = typeof PasskeyCredentialInfo.Type;
+
+export const AuthStatus = Schema.Struct({
+  passkeyAuthEnabled: Schema.Boolean,
+  authenticated: Schema.Boolean,
+  hasPasskeys: Schema.Boolean,
+  passkeys: Schema.Array(PasskeyCredentialInfo),
+});
+export type AuthStatus = typeof AuthStatus.Type;
+
+export const RegistrationOptionsResponse = Schema.Struct({
+  challengeId: Schema.String,
+  options: Schema.Unknown,
+});
+export type RegistrationOptionsResponse = typeof RegistrationOptionsResponse.Type;
+
+export const RegistrationVerifyInput = Schema.Struct({
+  challengeId: Schema.String,
+  name: Schema.optional(Schema.String),
+  response: Schema.Unknown,
+});
+export type RegistrationVerifyInput = typeof RegistrationVerifyInput.Type;
+
+export const AuthenticationOptionsResponse = Schema.Struct({
+  challengeId: Schema.String,
+  options: Schema.Unknown,
+});
+export type AuthenticationOptionsResponse =
+  typeof AuthenticationOptionsResponse.Type;
+
+export const AuthenticationVerifyInput = Schema.Struct({
+  challengeId: Schema.String,
+  response: Schema.Unknown,
+});
+export type AuthenticationVerifyInput = typeof AuthenticationVerifyInput.Type;
+
+export const AuthActionResult = Schema.Struct({
+  authenticated: Schema.Boolean,
+});
+export type AuthActionResult = typeof AuthActionResult.Type;
+
+export const UpdateAuthSettingsInput = Schema.Struct({
+  passkeyAuthEnabled: Schema.Boolean,
+});
+export type UpdateAuthSettingsInput = typeof UpdateAuthSettingsInput.Type;
+
+export const BackupRunStatus = Schema.Literals(["ok", "error"]);
+export type BackupRunStatus = typeof BackupRunStatus.Type;
+
+export const BackupRun = Schema.Struct({
+  id: Schema.String,
+  filename: Schema.String,
+  sizeBytes: Schema.Int,
+  status: BackupRunStatus,
+  errorMessage: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+});
+export type BackupRun = typeof BackupRun.Type;
+
+export const BackupStatus = Schema.Struct({
+  backupDir: Schema.String,
+  retentionCount: Schema.Int,
+  lastBackup: Schema.NullOr(BackupRun),
+  recentBackups: Schema.Array(BackupRun),
+});
+export type BackupStatus = typeof BackupStatus.Type;

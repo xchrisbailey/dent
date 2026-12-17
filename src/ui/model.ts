@@ -4,15 +4,24 @@ import { type Html } from "effect/ui/html";
 import {
   Account,
   AccountType,
+  AuthStatus,
+  BackupRun,
+  BackupStatus,
   CategorizationRule,
   Category,
+  PasskeyCredentialInfo,
   SpendingSummary,
   Transaction,
   TransactionKind,
   TransferCandidate,
 } from "../domain/schemas.ts";
 
-export const NavTab = Schema.Literals(["accounts", "transactions", "categories"]);
+export const NavTab = Schema.Literals([
+  "accounts",
+  "transactions",
+  "categories",
+  "settings",
+]);
 export type NavTab = typeof NavTab.Type;
 
 export const TxDirection = Schema.Literals(["outflow", "inflow"]);
@@ -20,6 +29,13 @@ export type TxDirection = typeof TxDirection.Type;
 
 export const Model = Schema.Struct({
   activeTab: NavTab,
+  authStatus: Schema.NullOr(AuthStatus),
+  backupStatus: Schema.NullOr(BackupStatus),
+  loadingAuth: Schema.Boolean,
+  busyPasskey: Schema.Boolean,
+  busyBackup: Schema.Boolean,
+  passkeyName: Schema.String,
+
   accounts: Schema.Array(Account),
   selectedAccountId: Schema.NullOr(Schema.String),
   transactions: Schema.Array(Transaction),
@@ -72,7 +88,22 @@ export const Model = Schema.Struct({
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
+  LoadedAuthStatus: { authStatus: AuthStatus },
+  LoadedBackupStatus: { backupStatus: BackupStatus },
   SwitchedTab: { tab: NavTab },
+
+  UpdatedPasskeyName: { value: Schema.String },
+  ClickedRegisterPasskey: {},
+  RegisteredPasskey: { passkey: PasskeyCredentialInfo },
+  ClickedTogglePasskeyAuth: { enabled: Schema.Boolean },
+  UpdatedAuthSettings: { authStatus: AuthStatus },
+  ClickedLoginWithPasskey: {},
+  LoggedIn: { authStatus: AuthStatus },
+  ClickedLogout: {},
+  LoggedOut: {},
+
+  ClickedRunBackup: {},
+  CompletedBackup: { run: BackupRun },
 
   LoadedAccounts: { accounts: Schema.Array(Account) },
   LoadedTransactions: {
@@ -176,9 +207,24 @@ export type Message = typeof Message.Type;
 
 export type DentView = Html.H<Message>;
 
+export function isLoginRequired(model: Model): boolean {
+  return (
+    model.authStatus !== null &&
+    model.authStatus.passkeyAuthEnabled &&
+    !model.authStatus.authenticated
+  );
+}
+
 export function initialModel(todayIso: string): Model {
   return {
     activeTab: "accounts",
+    authStatus: null,
+    backupStatus: null,
+    loadingAuth: true,
+    busyPasskey: false,
+    busyBackup: false,
+    passkeyName: "",
+
     accounts: [],
     selectedAccountId: null,
     transactions: [],

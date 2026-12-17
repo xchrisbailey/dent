@@ -1,6 +1,7 @@
 import { type Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { formatCentsForInput, parseUsdToCents } from "../domain/money.ts";
+import type { AuthStatus, BackupStatus } from "../domain/schemas.ts";
 import { isValidIsoMonth } from "../domain/validation.ts";
 import {
   ApplyRulesCmd,
@@ -13,22 +14,30 @@ import {
   DentCommandsLive,
   LoadAccounts,
   LoadAllTransactions,
+  LoadAuthStatus,
+  LoadBackupStatus,
   LoadCategories,
   LoadRules,
   LoadSpendingSummary,
   LoadTransactions,
   LoadTransferCandidates,
+  LoginWithPasskeyCmd,
+  LogoutCmd,
   RecategorizeTransactionCmd,
+  RegisterPasskeyCmd,
   ReorderRulesCmd,
+  RunBackupCmd,
+  TogglePasskeyAuthCmd,
   UnlinkTransferCmd,
   UpdateAccountCmd,
   UpdateCategoryCmd,
   UpdateRuleCmd,
   UpdateTransactionKindCmd,
 } from "./commands.ts";
-import { initialModel, Message, Model } from "./model.ts";
+import { initialModel, isLoginRequired, Message, Model } from "./model.ts";
 import { renderAccountsView } from "./views/AccountsView.ts";
 import { renderCategoriesRulesView } from "./views/CategoriesRulesView.ts";
+import { renderLoginView, renderSettingsView } from "./views/SettingsView.ts";
 import { resolveDefaultRuleCategoryId } from "./views/shared.ts";
 import { renderSummaryBar } from "./views/SummaryBar.ts";
 import { renderTransactionsView } from "./views/TransactionsView.ts";
@@ -101,16 +110,34 @@ export const DentApp = Html.component({
   message: Message,
 }).make({
   init: ($) =>
-    $.set(initialModel(todayIsoDate())).run(
-      LoadAccounts.make(),
-      LoadCategories.make({ includeArchived: true }),
-      LoadRules.make(),
-      LoadTransferCandidates.make(),
-      LoadSpendingSummary.make({ month: "" }),
-    ),
+    $.set(initialModel(todayIsoDate())).run(LoadAuthStatus.make()),
 
   update: ($, message) =>
     Message.match(message, {
+      LoadedAuthStatus: ({ authStatus }) => {
+        const locked =
+          authStatus.passkeyAuthEnabled && !authStatus.authenticated;
+        const next = $.evolve({
+          authStatus,
+          loadingAuth: false,
+          loadingAccounts: !locked,
+          loadingCategories: !locked,
+          loadingRules: !locked,
+        });
+        return locked
+          ? next
+          : next.run(
+              LoadAccounts.make(),
+              LoadCategories.make({ includeArchived: true }),
+              LoadRules.make(),
+              LoadTransferCandidates.make(),
+              LoadSpendingSummary.make({ month: next.model.summaryMonth }),
+            );
+      },
+
+      LoadedBackupStatus: ({ backupStatus }) =>
+        $.evolve({ backupStatus, busyBackup: false }),
+
       SwitchedTab: ({ tab }) => {
         const next = $.evolve({
           activeTab: tab,
@@ -119,6 +146,9 @@ export const DentApp = Html.component({
           loadingAllTransactions:
             tab === "transactions" ? true : $.model.loadingAllTransactions,
         });
+        if (tab === "settings") {
+          return next.run(LoadBackupStatus.make());
+        }
         if (tab === "transactions") {
           return next.run(
             LoadAllTransactions.make(buildFilterQuery(next.model)),
@@ -132,6 +162,117 @@ export const DentApp = Html.component({
         return next;
       },
 
+      UpdatedPasskeyName: ({ value }) =>
+        $.evolve({ passkeyName: value, error: null }),
+
+      ClickedRegisterPasskey: () => {
+        const name = $.model.passkeyName.trim() || "Passkey";
+        return $.evolve({ busyPasskey: true, error: null }).run(
+          RegisterPasskeyCmd.make({ name }),
+        );
+      },
+
+      RegisteredPasskey: ({ passkey }) => {
+        const prev = $.model.authStatus;
+        const nextAuth: AuthStatus = prev
+          ? {
+              ...prev,
+              hasPasskeys: true,
+              passkeys: [...prev.passkeys, passkey],
+            }
+          : {
+              passkeyAuthEnabled: false,
+              authenticated: false,
+              hasPasskeys: true,
+              passkeys: [passkey],
+            };
+        return $.evolve({
+          authStatus: nextAuth,
+          passkeyName: "",
+          busyPasskey: false,
+          error: null,
+        });
+      },
+
+      ClickedTogglePasskeyAuth: ({ enabled }) =>
+        $.evolve({ busyPasskey: true, error: null }).run(
+          TogglePasskeyAuthCmd.make({ enabled }),
+        ),
+
+      UpdatedAuthSettings: ({ authStatus }) =>
+        $.evolve({
+          authStatus,
+          busyPasskey: false,
+          error: null,
+        }),
+
+      ClickedLoginWithPasskey: () =>
+        $.evolve({ busyPasskey: true, error: null }).run(
+          LoginWithPasskeyCmd.make(),
+        ),
+
+      LoggedIn: ({ authStatus }) =>
+        $.evolve({
+          authStatus,
+          busyPasskey: false,
+          loadingAccounts: true,
+          loadingCategories: true,
+          loadingRules: true,
+          error: null,
+        }).run(
+          LoadAccounts.make(),
+          LoadCategories.make({ includeArchived: true }),
+          LoadRules.make(),
+          LoadTransferCandidates.make(),
+          LoadSpendingSummary.make({ month: $.model.summaryMonth }),
+        ),
+
+      ClickedLogout: () =>
+        $.evolve({ busyPasskey: true, error: null }).run(LogoutCmd.make()),
+
+      LoggedOut: () => {
+        const prev = $.model.authStatus;
+        return $.evolve({
+          authStatus: prev
+            ? { ...prev, authenticated: false, passkeys: [] }
+            : null,
+          activeTab: "accounts",
+          accounts: [],
+          transactions: [],
+          allTransactions: [],
+          categories: [],
+          rules: [],
+          transferCandidates: [],
+          summary: null,
+          selectedAccountId: null,
+          backupStatus: null,
+          busyPasskey: false,
+          error: null,
+          notice: null,
+        });
+      },
+
+      ClickedRunBackup: () =>
+        $.evolve({ busyBackup: true, error: null }).run(RunBackupCmd.make()),
+
+      CompletedBackup: ({ run }) => {
+        const prev = $.model.backupStatus;
+        const nextBackupStatus: BackupStatus | null = prev
+          ? {
+              ...prev,
+              lastBackup: run,
+              recentBackups: [run, ...prev.recentBackups].slice(0, 10),
+            }
+          : null;
+        return $.evolve({
+          backupStatus: nextBackupStatus,
+          busyBackup: false,
+          error:
+            run.status === "error"
+              ? (run.errorMessage ?? "Backup failed")
+              : null,
+        });
+      },
       LoadedAccounts: ({ accounts }) => {
         const currentSelected = $.model.selectedAccountId;
         const stillExists =
@@ -209,11 +350,14 @@ export const DentApp = Html.component({
 
       FailedRequest: ({ message: errMsg }) =>
         $.evolve({
+          loadingAuth: false,
           loadingAccounts: false,
           loadingTransactions: false,
           loadingAllTransactions: false,
           loadingCategories: false,
           loadingRules: false,
+          busyPasskey: false,
+          busyBackup: false,
           error: errMsg,
         }),
 
@@ -703,41 +847,9 @@ export const DentApp = Html.component({
       },
     }),
 
-  view: (h, model) =>
-    h.div.class("dent-shell").children(
-      h.header.class("dent-header").children(
-        h.div.class("dent-brand").children(
-          h.h1.class("dent-title").children("dent"),
-          h.p
-            .class("dent-subtitle")
-            .children("Self-hosted budgeting & debt payoff"),
-        ),
-        h.nav
-          .class("dent-nav")
-          .attrs({ "aria-label": "Primary navigation" })
-          .children(
-            h.button
-              .class("nav-tab", model.activeTab === "accounts" && "active")
-              .attr("type", "button")
-              .on("click", Message.SwitchedTab({ tab: "accounts" }))
-              .children("Accounts"),
-            h.button
-              .class("nav-tab", model.activeTab === "transactions" && "active")
-              .attr("type", "button")
-              .on("click", Message.SwitchedTab({ tab: "transactions" }))
-              .children("Transactions"),
-            h.button
-              .class("nav-tab", model.activeTab === "categories" && "active")
-              .attr("type", "button")
-              .on("click", Message.SwitchedTab({ tab: "categories" }))
-              .children("Categories & Rules"),
-          ),
-      ),
-
-      renderSummaryBar(h, model),
-
-      renderTransferCandidatesBanner(h, model),
-
+  view: (h, model) => {
+    const locked = isLoginRequired(model);
+    const errorAlert =
       model.error !== null
         ? h.div.class("dent-alert").attr("role", "alert").children(
             h.span.children(model.error),
@@ -747,25 +859,83 @@ export const DentApp = Html.component({
               .on("click", Message.DismissedError())
               .children("Dismiss"),
           )
-        : "",
+        : "";
 
-      model.notice !== null
-        ? h.div.class("dent-notice").attr("role", "status").children(
-            h.span.children(model.notice),
-            h.button
-              .class("btn btn-ghost")
-              .attr("type", "button")
-              .on("click", Message.DismissedNotice())
-              .children("Dismiss"),
-          )
-        : "",
-
-      h.main.children(
-        model.activeTab === "accounts"
-          ? renderAccountsView(h, model)
-          : model.activeTab === "transactions"
-            ? renderTransactionsView(h, model)
-            : renderCategoriesRulesView(h, model),
+    return h.div.class("dent-shell").children(
+      h.header.class("dent-header").children(
+        h.div.class("dent-brand").children(
+          h.h1.class("dent-title").children("dent"),
+          h.p
+            .class("dent-subtitle")
+            .children("Self-hosted budgeting & debt payoff"),
+        ),
+        !locked && !model.loadingAuth
+          ? h.nav
+              .class("dent-nav")
+              .attrs({ "aria-label": "Primary navigation" })
+              .children(
+                h.button
+                  .class("nav-tab", model.activeTab === "accounts" && "active")
+                  .attr("type", "button")
+                  .on("click", Message.SwitchedTab({ tab: "accounts" }))
+                  .children("Accounts"),
+                h.button
+                  .class(
+                    "nav-tab",
+                    model.activeTab === "transactions" && "active",
+                  )
+                  .attr("type", "button")
+                  .on("click", Message.SwitchedTab({ tab: "transactions" }))
+                  .children("Transactions"),
+                h.button
+                  .class(
+                    "nav-tab",
+                    model.activeTab === "categories" && "active",
+                  )
+                  .attr("type", "button")
+                  .on("click", Message.SwitchedTab({ tab: "categories" }))
+                  .children("Categories & Rules"),
+                h.button
+                  .class("nav-tab", model.activeTab === "settings" && "active")
+                  .attr("type", "button")
+                  .on("click", Message.SwitchedTab({ tab: "settings" }))
+                  .children("Settings"),
+              )
+          : "",
       ),
-    ),
+
+      model.loadingAuth
+        ? h.div.children(errorAlert, h.p.class("muted").children("Loading..."))
+        : locked
+          ? h.div.children(errorAlert, renderLoginView(h, model))
+          : h.div.children(
+              renderSummaryBar(h, model),
+
+              renderTransferCandidatesBanner(h, model),
+
+              errorAlert,
+
+              model.notice !== null
+                ? h.div.class("dent-notice").attr("role", "status").children(
+                    h.span.children(model.notice),
+                    h.button
+                      .class("btn btn-ghost")
+                      .attr("type", "button")
+                      .on("click", Message.DismissedNotice())
+                      .children("Dismiss"),
+                  )
+                : "",
+
+              model.activeTab === "settings"
+                ? renderSettingsView(h, model)
+                : h.main.children(
+                    model.activeTab === "accounts"
+                      ? renderAccountsView(h, model)
+                      : model.activeTab === "transactions"
+                        ? renderTransactionsView(h, model)
+                        : renderCategoriesRulesView(h, model),
+                  ),
+            ),
+    );
+  },
 });

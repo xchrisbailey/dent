@@ -255,6 +255,27 @@ export function makeTransfersUiApiClient(seed?: {
       }),
     getSpendingSummary: (month?: string) =>
       Effect.sync(() => computeSummary(month)),
+    getAuthStatus: () =>
+      Effect.succeed({
+        passkeyAuthEnabled: false,
+        authenticated: false,
+        hasPasskeys: false,
+        passkeys: [],
+      }),
+    startPasskeyRegistration: () => Effect.fail(new Error("Unused")),
+    finishPasskeyRegistration: () => Effect.fail(new Error("Unused")),
+    startPasskeyAuthentication: () => Effect.fail(new Error("Unused")),
+    finishPasskeyAuthentication: () => Effect.fail(new Error("Unused")),
+    logout: () => Effect.succeed({ authenticated: false }),
+    updateAuthSettings: () => Effect.fail(new Error("Unused")),
+    getBackupStatus: () =>
+      Effect.succeed({
+        backupDir: "./data/backups",
+        retentionCount: 14,
+        lastBackup: null,
+        recentBackups: [],
+      }),
+    runBackup: () => Effect.fail(new Error("Unused")),
   };
 }
 

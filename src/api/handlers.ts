@@ -1,9 +1,17 @@
-import { Effect } from "effect";
+import { Duration, Effect } from "effect";
+import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
 import type { SqlError } from "effect/sql/SqlError";
 import { AccountService } from "../services/AccountService.ts";
+import {
+  AuthService,
+  resolveRelyingParty,
+  SESSION_COOKIE_NAME,
+} from "../services/AuthService.ts";
+import { BackupService } from "../services/BackupService.ts";
 import { CategoryService } from "../services/CategoryService.ts";
 import { RuleService } from "../services/RuleService.ts";
+import { SettingsService } from "../services/SettingsService.ts";
 import { TransactionService } from "../services/TransactionService.ts";
 import { TransferService } from "../services/TransferService.ts";
 import { DentApi } from "./DentApi.ts";
@@ -215,6 +223,127 @@ export const TransfersHandlersLive = HttpApiBuilder.group(
         Effect.gen(function* () {
           const transfers = yield* TransferService;
           return yield* orDieOnSqlError(transfers.detectCandidates());
+        }),
+      ),
+);
+
+const getRelyingPartyFromRequest = Effect.gen(function* () {
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  const settings = yield* SettingsService;
+  const overrides = yield* settings.getWebAuthnOverrides();
+  return resolveRelyingParty(request.headers, request.protocol, overrides);
+});
+
+function setSessionCookie(
+  value: string,
+  maxAge: Duration.Duration,
+  secure: boolean,
+) {
+  return HttpEffect.appendPreResponseHandler((_req, response) =>
+    Effect.orDie(
+      HttpServerResponse.setCookie(response, SESSION_COOKIE_NAME, value, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure,
+        maxAge,
+      }),
+    ),
+  );
+}
+
+export const AuthHandlersLive = HttpApiBuilder.group(
+  DentApi,
+  "auth",
+  (handlers) =>
+    handlers
+      .handle("status", () =>
+        Effect.gen(function* () {
+          const auth = yield* AuthService;
+          const request = yield* HttpServerRequest.HttpServerRequest;
+          return yield* orDieOnSqlError(
+            auth.getStatus(request.headers["cookie"]),
+          );
+        }),
+      )
+      .handle("registerOptions", () =>
+        Effect.gen(function* () {
+          const auth = yield* AuthService;
+          const rp = yield* getRelyingPartyFromRequest;
+          return yield* orDieOnSqlError(auth.startRegistration(rp));
+        }),
+      )
+      .handle("registerVerify", ({ payload }) =>
+        Effect.gen(function* () {
+          const auth = yield* AuthService;
+          const rp = yield* getRelyingPartyFromRequest;
+          return yield* orDieOnSqlError(auth.finishRegistration(payload, rp));
+        }),
+      )
+      .handle("loginOptions", () =>
+        Effect.gen(function* () {
+          const auth = yield* AuthService;
+          const rp = yield* getRelyingPartyFromRequest;
+          return yield* orDieOnSqlError(auth.startAuthentication(rp));
+        }),
+      )
+      .handle("loginVerify", ({ payload }) =>
+        Effect.gen(function* () {
+          const auth = yield* AuthService;
+          const rp = yield* getRelyingPartyFromRequest;
+          const { result, sessionToken, maxAgeSeconds } = yield* orDieOnSqlError(
+            auth.finishAuthentication(payload, rp),
+          );
+          yield* setSessionCookie(
+            sessionToken,
+            Duration.seconds(maxAgeSeconds),
+            rp.isSecure,
+          );
+          return result;
+        }),
+      )
+      .handle("logout", () =>
+        Effect.gen(function* () {
+          const rp = yield* getRelyingPartyFromRequest;
+          yield* setSessionCookie("", Duration.zero, rp.isSecure);
+          return { authenticated: false };
+        }),
+      ),
+);
+
+export const SettingsHandlersLive = HttpApiBuilder.group(
+  DentApi,
+  "settings",
+  (handlers) =>
+    handlers.handle("updateAuth", ({ payload }) =>
+      Effect.gen(function* () {
+        const auth = yield* AuthService;
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        return yield* orDieOnSqlError(
+          auth.setPasskeyAuthEnabled(
+            payload.passkeyAuthEnabled,
+            request.headers["cookie"],
+          ),
+        );
+      }),
+    ),
+);
+
+export const BackupsHandlersLive = HttpApiBuilder.group(
+  DentApi,
+  "backups",
+  (handlers) =>
+    handlers
+      .handle("status", () =>
+        Effect.gen(function* () {
+          const backups = yield* BackupService;
+          return yield* orDieOnSqlError(backups.getStatus());
+        }),
+      )
+      .handle("run", () =>
+        Effect.gen(function* () {
+          const backups = yield* BackupService;
+          return yield* orDieOnSqlError(backups.runBackup());
         }),
       ),
 );

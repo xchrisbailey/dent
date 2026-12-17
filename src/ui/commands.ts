@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Layer, Option, Schema } from "effect";
 import { Command } from "effect/ui";
 import {
   CreateAccountInput,
@@ -15,6 +15,164 @@ import {
 } from "../domain/schemas.ts";
 import { ApiClient } from "./ApiClient.ts";
 import { Message } from "./model.ts";
+import {
+  defaultPasskeyBrowser,
+  PasskeyBrowser,
+  type PasskeyBrowserShape,
+} from "./PasskeyBrowser.ts";
+
+const getPasskeyBrowser: Effect.Effect<PasskeyBrowserShape> =
+  Effect.serviceOption(PasskeyBrowser).pipe(
+    Effect.map(Option.getOrElse(() => defaultPasskeyBrowser)),
+  );
+
+export class LoadAuthStatus extends Command.Service<LoadAuthStatus>()(
+  "dent/LoadAuthStatus",
+  { success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return () =>
+        api.getAuthStatus().pipe(
+          Effect.match({
+            onSuccess: (authStatus) => Message.LoadedAuthStatus({ authStatus }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class LoadBackupStatus extends Command.Service<LoadBackupStatus>()(
+  "dent/LoadBackupStatus",
+  { success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return () =>
+        api.getBackupStatus().pipe(
+          Effect.match({
+            onSuccess: (backupStatus) =>
+              Message.LoadedBackupStatus({ backupStatus }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class RegisterPasskeyCmd extends Command.Service<RegisterPasskeyCmd>()(
+  "dent/RegisterPasskey",
+  { args: Schema.Struct({ name: Schema.String }), success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      const browser = yield* getPasskeyBrowser;
+      return ({ name }) =>
+        Effect.gen(function* () {
+          const { challengeId, options } =
+            yield* api.startPasskeyRegistration();
+          const response = yield* browser.startRegistration(options);
+          return yield* api.finishPasskeyRegistration({
+            challengeId,
+            name,
+            response,
+          });
+        }).pipe(
+          Effect.match({
+            onSuccess: (passkey) => Message.RegisteredPasskey({ passkey }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class TogglePasskeyAuthCmd extends Command.Service<TogglePasskeyAuthCmd>()(
+  "dent/TogglePasskeyAuth",
+  { args: Schema.Struct({ enabled: Schema.Boolean }), success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ enabled }) =>
+        api.updateAuthSettings({ passkeyAuthEnabled: enabled }).pipe(
+          Effect.match({
+            onSuccess: (authStatus) =>
+              Message.UpdatedAuthSettings({ authStatus }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class LoginWithPasskeyCmd extends Command.Service<LoginWithPasskeyCmd>()(
+  "dent/LoginWithPasskey",
+  { success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      const browser = yield* getPasskeyBrowser;
+      return () =>
+        Effect.gen(function* () {
+          const { challengeId, options } =
+            yield* api.startPasskeyAuthentication();
+          const response = yield* browser.startAuthentication(options);
+          yield* api.finishPasskeyAuthentication({ challengeId, response });
+          yield* browser.navigate("/");
+          return yield* api.getAuthStatus();
+        }).pipe(
+          Effect.match({
+            onSuccess: (authStatus) => Message.LoggedIn({ authStatus }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class LogoutCmd extends Command.Service<LogoutCmd>()("dent/Logout", {
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      const browser = yield* getPasskeyBrowser;
+      return () =>
+        Effect.gen(function* () {
+          yield* api.logout();
+          yield* browser.navigate("/login");
+        }).pipe(
+          Effect.match({
+            onSuccess: () => Message.LoggedOut(),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class RunBackupCmd extends Command.Service<RunBackupCmd>()("dent/RunBackup", {
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return () =>
+        api.runBackup().pipe(
+          Effect.match({
+            onSuccess: (run) => Message.CompletedBackup({ run }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
 
 export class LoadAccounts extends Command.Service<LoadAccounts>()(
   "dent/LoadAccounts",
@@ -447,6 +605,13 @@ export class ApplyRulesCmd extends Command.Service<ApplyRulesCmd>()(
 }
 
 export const DentCommandsLive = Layer.mergeAll(
+  LoadAuthStatus.layer,
+  LoadBackupStatus.layer,
+  RegisterPasskeyCmd.layer,
+  TogglePasskeyAuthCmd.layer,
+  LoginWithPasskeyCmd.layer,
+  LogoutCmd.layer,
+  RunBackupCmd.layer,
   LoadAccounts.layer,
   CreateAccountCmd.layer,
   UpdateAccountCmd.layer,

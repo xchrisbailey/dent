@@ -9,6 +9,12 @@ import {
   Account,
   AccountNotFoundError,
   ApplyRulesResult,
+  AuthActionResult,
+  AuthenticationOptionsResponse,
+  AuthenticationVerifyInput,
+  AuthStatus,
+  BackupRun,
+  BackupStatus,
   CategorizationRule,
   Category,
   CategoryNotFoundError,
@@ -20,7 +26,10 @@ import {
   DuplicateCategoryError,
   HealthResponse,
   InvalidTransferError,
+  PasskeyCredentialInfo,
   RecategorizeTransactionInput,
+  RegistrationOptionsResponse,
+  RegistrationVerifyInput,
   ReorderRulesInput,
   RuleNotFoundError,
   SpendingSummary,
@@ -29,7 +38,9 @@ import {
   TransactionNotFoundError,
   TransferCandidate,
   TransferPairResult,
+  UnauthorizedError,
   UpdateAccountInput,
+  UpdateAuthSettingsInput,
   UpdateCategoryInput,
   UpdateRuleInput,
   UpdateTransactionKindInput,
@@ -59,6 +70,7 @@ const ApiInvalidTransferError = InvalidTransferError.pipe(
   HttpApiSchema.status(400),
 );
 const ApiValidationError = ValidationError.pipe(HttpApiSchema.status(400));
+const ApiUnauthorizedError = UnauthorizedError.pipe(HttpApiSchema.status(401));
 
 export const AccountsGroup = HttpApiGroup.make("accounts")
   .add(
@@ -236,6 +248,64 @@ export const TransfersGroup = HttpApiGroup.make("transfers")
     }),
   );
 
+export const AuthGroup = HttpApiGroup.make("auth")
+  .add(
+    HttpApiEndpoint.get("status", "/auth/status", {
+      success: AuthStatus,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("registerOptions", "/auth/register/options", {
+      success: RegistrationOptionsResponse,
+      error: [ApiUnauthorizedError, ApiValidationError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("registerVerify", "/auth/register/verify", {
+      payload: RegistrationVerifyInput,
+      success: PasskeyCredentialInfo.pipe(HttpApiSchema.status(201)),
+      error: [ApiUnauthorizedError, ApiValidationError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("loginOptions", "/auth/login/options", {
+      success: AuthenticationOptionsResponse,
+      error: ApiValidationError,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("loginVerify", "/auth/login/verify", {
+      payload: AuthenticationVerifyInput,
+      success: AuthActionResult,
+      error: [ApiUnauthorizedError, ApiValidationError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("logout", "/auth/logout", {
+      success: AuthActionResult,
+    }),
+  );
+
+export const SettingsGroup = HttpApiGroup.make("settings").add(
+  HttpApiEndpoint.patch("updateAuth", "/settings/auth", {
+    payload: UpdateAuthSettingsInput,
+    success: AuthStatus,
+    error: [ApiUnauthorizedError, ApiValidationError],
+  }),
+);
+
+export const BackupsGroup = HttpApiGroup.make("backups")
+  .add(
+    HttpApiEndpoint.get("status", "/backups/status", {
+      success: BackupStatus,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("run", "/backups/run", {
+      success: BackupRun,
+    }),
+  );
+
 export const DentApi = HttpApi.make("DentApi")
   .add(
     SystemGroup,
@@ -244,5 +314,8 @@ export const DentApi = HttpApi.make("DentApi")
     RulesGroup,
     TransactionsGroup,
     TransfersGroup,
+    AuthGroup,
+    SettingsGroup,
+    BackupsGroup,
   )
   .prefix("/api");
