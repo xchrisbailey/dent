@@ -1,78 +1,42 @@
 import { Schema } from "effect";
-import { UiSchema, type View } from "effect/ui";
+import { UiSchema } from "effect/ui";
 import { type Html } from "effect/ui/html";
 import {
   Account,
   AccountType,
+  CategorizationRule,
+  Category,
   SpendingSummary,
   Transaction,
   TransactionKind,
   TransferCandidate,
 } from "../domain/schemas.ts";
 
-export const ACCOUNT_TYPE_OPTIONS: ReadonlyArray<{
-  readonly value: AccountType;
-  readonly label: string;
-}> = [
-  { value: "checking", label: "Checking" },
-  { value: "savings", label: "Savings" },
-  { value: "credit_card", label: "Credit Card" },
-  { value: "loan", label: "Loan" },
-];
-
-export const TRANSACTION_KIND_OPTIONS: ReadonlyArray<{
-  readonly value: TransactionKind;
-  readonly label: string;
-}> = [
-  { value: "spending", label: "Spending" },
-  { value: "income", label: "Income" },
-  { value: "transfer", label: "Transfer" },
-];
-
-export function formatAccountType(type: AccountType): string {
-  return (
-    ACCOUNT_TYPE_OPTIONS.find((opt) => opt.value === type)?.label ?? type
-  );
-}
-
-export function formatTransactionKind(kind: TransactionKind): string {
-  return (
-    TRANSACTION_KIND_OPTIONS.find((opt) => opt.value === kind)?.label ?? kind
-  );
-}
-
-export function todayIsoDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
+export const NavTab = Schema.Literals(["accounts", "transactions", "categories"]);
+export type NavTab = typeof NavTab.Type;
 
 export const TxDirection = Schema.Literals(["outflow", "inflow"]);
 export type TxDirection = typeof TxDirection.Type;
 
-const isAccountType = Schema.is(AccountType);
-const isTransactionKind = Schema.is(TransactionKind);
-
-export function parseAccountType(raw: string): AccountType {
-  return isAccountType(raw) ? raw : "checking";
-}
-
-export function parseTransactionKind(raw: string): TransactionKind {
-  return isTransactionKind(raw) ? raw : "spending";
-}
-
-export function parseDirection(raw: string): TxDirection {
-  return raw === "inflow" ? "inflow" : "outflow";
-}
-
 export const Model = Schema.Struct({
+  activeTab: NavTab,
   accounts: Schema.Array(Account),
   selectedAccountId: Schema.NullOr(Schema.String),
   transactions: Schema.Array(Transaction),
+  allTransactions: Schema.Array(Transaction),
+  categories: Schema.Array(Category),
+  rules: Schema.Array(CategorizationRule),
   transferCandidates: Schema.Array(TransferCandidate),
   summary: Schema.NullOr(SpendingSummary),
   summaryMonth: Schema.String,
+
   loadingAccounts: Schema.Boolean,
   loadingTransactions: Schema.Boolean,
+  loadingAllTransactions: Schema.Boolean,
+  loadingCategories: Schema.Boolean,
+  loadingRules: Schema.Boolean,
   error: Schema.NullOr(Schema.String),
+  notice: Schema.NullOr(Schema.String),
 
   newAccountName: Schema.String,
   newAccountType: AccountType,
@@ -87,21 +51,45 @@ export const Model = Schema.Struct({
   newTxMerchant: Schema.String,
   newTxDirection: TxDirection,
   newTxAmount: Schema.String,
+
+  filterMonth: Schema.String,
+  filterAccountId: Schema.String,
+  filterCategoryId: Schema.String,
+  filterUncategorized: Schema.Boolean,
+  filterSearch: Schema.String,
+
+  newCategoryName: Schema.String,
+  showArchivedCategories: Schema.Boolean,
+  editingCategoryId: Schema.NullOr(Schema.String),
+  editCategoryName: Schema.String,
+
+  newRulePattern: Schema.String,
+  newRuleCategoryId: Schema.String,
+  editingRuleId: Schema.NullOr(Schema.String),
+  editRulePattern: Schema.String,
+  editRuleCategoryId: Schema.String,
 });
 export type Model = typeof Model.Type;
 
 export const Message = UiSchema.TaggedEnum({
+  SwitchedTab: { tab: NavTab },
+
   LoadedAccounts: { accounts: Schema.Array(Account) },
   LoadedTransactions: {
     accountId: Schema.String,
     transactions: Schema.Array(Transaction),
   },
+  LoadedAllTransactions: { transactions: Schema.Array(Transaction) },
+  LoadedCategories: { categories: Schema.Array(Category) },
+  LoadedRules: { rules: Schema.Array(CategorizationRule) },
   LoadedTransferCandidates: { candidates: Schema.Array(TransferCandidate) },
   LoadedSummary: { summary: SpendingSummary },
   UpdatedSummaryMonth: { value: Schema.String },
+
   SelectedAccount: { accountId: Schema.String },
   FailedRequest: { message: Schema.String },
   DismissedError: {},
+  DismissedNotice: {},
 
   UpdatedNewAccountName: { value: Schema.String },
   UpdatedNewAccountType: { value: AccountType },
@@ -124,6 +112,12 @@ export const Message = UiSchema.TaggedEnum({
   SubmittedNewTransaction: {},
   CreatedTransaction: { transaction: Transaction },
 
+  ChangedTransactionCategory: {
+    transactionId: Schema.String,
+    categoryId: Schema.NullOr(Schema.String),
+  },
+  RecategorizedTransaction: { transaction: Transaction },
+
   RequestedConfirmTransfer: {
     transactionId: Schema.String,
     counterpartId: Schema.String,
@@ -142,7 +136,96 @@ export const Message = UiSchema.TaggedEnum({
     kind: TransactionKind,
   },
   UpdatedTransactionKind: { transaction: Transaction },
+
+  UpdatedFilterMonth: { value: Schema.String },
+  UpdatedFilterAccount: { value: Schema.String },
+  UpdatedFilterCategory: { value: Schema.String },
+  ToggledFilterUncategorized: {},
+  UpdatedFilterSearch: { value: Schema.String },
+  ClearedTxFilters: {},
+
+  UpdatedNewCategoryName: { value: Schema.String },
+  SubmittedNewCategory: {},
+  CreatedCategory: { category: Category },
+  ToggledShowArchivedCategories: {},
+  StartedEditCategory: { category: Category },
+  CancelledEditCategory: {},
+  UpdatedEditCategoryName: { value: Schema.String },
+  SubmittedEditCategory: {},
+  ToggledArchiveCategory: { category: Category },
+  UpdatedCategory: { category: Category },
+
+  UpdatedNewRulePattern: { value: Schema.String },
+  UpdatedNewRuleCategoryId: { value: Schema.String },
+  SubmittedNewRule: {},
+  CreatedRule: { rule: CategorizationRule },
+  StartedEditRule: { rule: CategorizationRule },
+  CancelledEditRule: {},
+  UpdatedEditRulePattern: { value: Schema.String },
+  UpdatedEditRuleCategoryId: { value: Schema.String },
+  SubmittedEditRule: {},
+  UpdatedRule: { rule: CategorizationRule },
+  MovedRule: { ruleId: Schema.String, direction: Schema.Literals(["up", "down"]) },
+  ReorderedRules: { rules: Schema.Array(CategorizationRule) },
+  ClickedDeleteRule: { ruleId: Schema.String },
+  DeletedRule: { ruleId: Schema.String },
+  ClickedApplyRules: {},
+  AppliedRules: { updatedCount: Schema.Int },
 });
 export type Message = typeof Message.Type;
 
-export type DentView = View.WithTags<Message, {}, Html.Elements>;
+export type DentView = Html.H<Message>;
+
+export function initialModel(todayIso: string): Model {
+  return {
+    activeTab: "accounts",
+    accounts: [],
+    selectedAccountId: null,
+    transactions: [],
+    allTransactions: [],
+    categories: [],
+    rules: [],
+    transferCandidates: [],
+    summary: null,
+    summaryMonth: "",
+
+    loadingAccounts: true,
+    loadingTransactions: false,
+    loadingAllTransactions: false,
+    loadingCategories: true,
+    loadingRules: true,
+    error: null,
+    notice: null,
+
+    newAccountName: "",
+    newAccountType: "checking",
+    newAccountBalance: "0.00",
+
+    editingAccountId: null,
+    editAccountName: "",
+    editAccountType: "checking",
+    editAccountBalance: "0.00",
+
+    newTxDate: todayIso,
+    newTxMerchant: "",
+    newTxDirection: "outflow",
+    newTxAmount: "",
+
+    filterMonth: "",
+    filterAccountId: "",
+    filterCategoryId: "",
+    filterUncategorized: false,
+    filterSearch: "",
+
+    newCategoryName: "",
+    showArchivedCategories: false,
+    editingCategoryId: null,
+    editCategoryName: "",
+
+    newRulePattern: "",
+    newRuleCategoryId: "",
+    editingRuleId: null,
+    editRulePattern: "",
+    editRuleCategoryId: "",
+  };
+}

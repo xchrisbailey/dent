@@ -6,6 +6,8 @@ export interface TransactionRow {
   readonly date: string;
   readonly merchant: string;
   readonly amount_cents: number;
+  readonly category_id: string | null;
+  readonly category_user_modified: number;
   readonly kind: TransactionKind;
   readonly kind_user_modified: number;
   readonly linked_transfer_id: string | null;
@@ -20,6 +22,8 @@ export function rowToTransaction(row: TransactionRow): Transaction {
     date: row.date,
     merchant: row.merchant,
     amountCents: row.amount_cents,
+    categoryId: row.category_id,
+    categoryUserModified: row.category_user_modified !== 0,
     kind: row.kind,
     kindUserModified: row.kind_user_modified !== 0,
     linkedTransferId: row.linked_transfer_id,

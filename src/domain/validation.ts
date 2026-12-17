@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { ValidationError } from "./schemas.ts";
 
 const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const ISO_MONTH_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 export function validateNonEmptyText(
   raw: string,
@@ -51,6 +52,22 @@ export function validateIsoDate(
   ) {
     return Effect.fail(
       new ValidationError({ message: "Date is not a valid calendar date" }),
+    );
+  }
+  return Effect.succeed(trimmed);
+}
+
+export function isValidIsoMonth(raw: string): boolean {
+  return ISO_MONTH_RE.test(raw.trim());
+}
+
+export function validateIsoMonth(
+  raw: string,
+): Effect.Effect<string, ValidationError> {
+  const trimmed = raw.trim();
+  if (!isValidIsoMonth(trimmed)) {
+    return Effect.fail(
+      new ValidationError({ message: "Month must be in YYYY-MM format" }),
     );
   }
   return Effect.succeed(trimmed);

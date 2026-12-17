@@ -1,242 +1,68 @@
-import { Effect, Layer, Schema } from "effect";
-import { Command, type Component } from "effect/ui";
+import { type Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { formatCentsForInput, parseUsdToCents } from "../domain/money.ts";
+import { isValidIsoMonth } from "../domain/validation.ts";
 import {
-  CreateAccountInput,
-  CreateTransactionInput,
-  TransactionKind,
-  UpdateAccountInput,
-} from "../domain/schemas.ts";
-import { ApiClient } from "./ApiClient.ts";
-import { Message, Model, todayIsoDate } from "./model.ts";
-import { renderAccountPanel } from "./views/AccountPanel.ts";
+  ApplyRulesCmd,
+  ConfirmTransferCmd,
+  CreateAccountCmd,
+  CreateCategoryCmd,
+  CreateRuleCmd,
+  CreateTransactionCmd,
+  DeleteRuleCmd,
+  DentCommandsLive,
+  LoadAccounts,
+  LoadAllTransactions,
+  LoadCategories,
+  LoadRules,
+  LoadSpendingSummary,
+  LoadTransactions,
+  LoadTransferCandidates,
+  RecategorizeTransactionCmd,
+  ReorderRulesCmd,
+  UnlinkTransferCmd,
+  UpdateAccountCmd,
+  UpdateCategoryCmd,
+  UpdateRuleCmd,
+  UpdateTransactionKindCmd,
+} from "./commands.ts";
+import { initialModel, Message, Model } from "./model.ts";
+import { renderAccountsView } from "./views/AccountsView.ts";
+import { renderCategoriesRulesView } from "./views/CategoriesRulesView.ts";
+import { resolveDefaultRuleCategoryId } from "./views/shared.ts";
 import { renderSummaryBar } from "./views/SummaryBar.ts";
-import { renderTransactionPanel } from "./views/TransactionPanel.ts";
+import { renderTransactionsView } from "./views/TransactionsView.ts";
 import { renderTransferCandidatesBanner } from "./views/TransferCandidatesBanner.ts";
 
-class LoadAccounts extends Command.Service<LoadAccounts>()(
-  "dent/LoadAccounts",
-  { success: Message },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return () =>
-        api.listAccounts().pipe(
-          Effect.match({
-            onSuccess: (accounts) => Message.LoadedAccounts({ accounts }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
+export { DentCommandsLive };
+
+function todayIsoDate(): string {
+  return new Date().toISOString().slice(0, 10);
 }
 
-class CreateAccountCmd extends Command.Service<CreateAccountCmd>()(
-  "dent/CreateAccount",
-  { args: CreateAccountInput, success: Message },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return (input) =>
-        api.createAccount(input).pipe(
-          Effect.match({
-            onSuccess: (account) => Message.CreatedAccount({ account }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
+function buildFilterQuery(model: {
+  readonly filterMonth: string;
+  readonly filterAccountId: string;
+  readonly filterCategoryId: string;
+  readonly filterUncategorized: boolean;
+  readonly filterSearch: string;
+}) {
+  const monthTrimmed = model.filterMonth.trim();
+  return {
+    month: isValidIsoMonth(monthTrimmed) ? monthTrimmed : undefined,
+    accountId:
+      model.filterAccountId.length > 0 ? model.filterAccountId : undefined,
+    categoryId:
+      !model.filterUncategorized && model.filterCategoryId.length > 0
+        ? model.filterCategoryId
+        : undefined,
+    uncategorized: model.filterUncategorized || undefined,
+    search:
+      model.filterSearch.trim().length > 0
+        ? model.filterSearch.trim()
+        : undefined,
+  };
 }
-
-class UpdateAccountCmd extends Command.Service<UpdateAccountCmd>()(
-  "dent/UpdateAccount",
-  {
-    args: Schema.Struct({
-      id: Schema.String,
-      input: UpdateAccountInput,
-    }),
-    success: Message,
-  },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return ({ id, input }) =>
-        api.updateAccount(id, input).pipe(
-          Effect.match({
-            onSuccess: (account) => Message.UpdatedAccount({ account }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
-}
-
-class LoadTransactions extends Command.Service<LoadTransactions>()(
-  "dent/LoadTransactions",
-  { args: { accountId: Schema.String }, success: Message },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return ({ accountId }) =>
-        api.listTransactions(accountId).pipe(
-          Effect.match({
-            onSuccess: (transactions) =>
-              Message.LoadedTransactions({ accountId, transactions }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
-}
-
-class CreateTransactionCmd extends Command.Service<CreateTransactionCmd>()(
-  "dent/CreateTransaction",
-  {
-    args: Schema.Struct({
-      accountId: Schema.String,
-      input: CreateTransactionInput,
-    }),
-    success: Message,
-  },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return ({ accountId, input }) =>
-        api.createTransaction(accountId, input).pipe(
-          Effect.match({
-            onSuccess: (transaction) =>
-              Message.CreatedTransaction({ transaction }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
-}
-
-class LoadTransferCandidates extends Command.Service<LoadTransferCandidates>()(
-  "dent/LoadTransferCandidates",
-  { success: Message },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return () =>
-        api.listTransferCandidates().pipe(
-          Effect.match({
-            onSuccess: (candidates) =>
-              Message.LoadedTransferCandidates({ candidates }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
-}
-
-class LoadSpendingSummary extends Command.Service<LoadSpendingSummary>()(
-  "dent/LoadSpendingSummary",
-  { args: { month: Schema.String }, success: Message },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return ({ month }) =>
-        api.getSpendingSummary(month.trim() === "" ? undefined : month).pipe(
-          Effect.match({
-            onSuccess: (summary) => Message.LoadedSummary({ summary }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
-}
-
-class ConfirmTransferCmd extends Command.Service<ConfirmTransferCmd>()(
-  "dent/ConfirmTransfer",
-  {
-    args: Schema.Struct({
-      transactionId: Schema.String,
-      counterpartId: Schema.String,
-    }),
-    success: Message,
-  },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return (input) =>
-        api.confirmTransfer(input).pipe(
-          Effect.match({
-            onSuccess: (pair) => Message.ConfirmedTransfer(pair),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
-}
-
-class UnlinkTransferCmd extends Command.Service<UnlinkTransferCmd>()(
-  "dent/UnlinkTransfer",
-  { args: { transactionId: Schema.String }, success: Message },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return ({ transactionId }) =>
-        api.unlinkTransfer(transactionId).pipe(
-          Effect.match({
-            onSuccess: (pair) => Message.UnlinkedTransfer(pair),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
-}
-
-class UpdateTransactionKindCmd extends Command.Service<UpdateTransactionKindCmd>()(
-  "dent/UpdateTransactionKind",
-  {
-    args: Schema.Struct({
-      transactionId: Schema.String,
-      kind: TransactionKind,
-    }),
-    success: Message,
-  },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return ({ transactionId, kind }) =>
-        api.updateTransactionKind(transactionId, kind).pipe(
-          Effect.match({
-            onSuccess: (transaction) =>
-              Message.UpdatedTransactionKind({ transaction }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
-}
-
-export const DentCommandsLive = Layer.mergeAll(
-  LoadAccounts.layer,
-  CreateAccountCmd.layer,
-  UpdateAccountCmd.layer,
-  LoadTransactions.layer,
-  CreateTransactionCmd.layer,
-  LoadTransferCandidates.layer,
-  LoadSpendingSummary.layer,
-  ConfirmTransferCmd.layer,
-  UnlinkTransferCmd.layer,
-  UpdateTransactionKindCmd.layer,
-);
-
-const VALID_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 function replaceTransactions(
   list: ReadonlyArray<Model["transactions"][number]>,
@@ -246,19 +72,27 @@ function replaceTransactions(
   return list.map((tx) => byId.get(tx.id) ?? tx);
 }
 
+function refreshTransactionsForTab(model: Model) {
+  const filters = buildFilterQuery(model);
+  if (model.activeTab === "transactions") {
+    return [LoadAllTransactions.make(filters)] as const;
+  }
+  if (model.selectedAccountId !== null) {
+    return [
+      LoadTransactions.make({ accountId: model.selectedAccountId }),
+    ] as const;
+  }
+  return [] as const;
+}
+
 function refreshAfterTransactionChange<E, R, L>(
   step: Component.Step<Model, Message, E, R, L>,
-  selectedAccountId: string | null,
-  summaryMonth: string,
 ) {
-  const withSummaryAndCandidates = step
+  const next = step
     .run(LoadTransferCandidates.make())
-    .run(LoadSpendingSummary.make({ month: summaryMonth }));
-  return selectedAccountId !== null
-    ? withSummaryAndCandidates.run(
-        LoadTransactions.make({ accountId: selectedAccountId }),
-      )
-    : withSummaryAndCandidates;
+    .run(LoadSpendingSummary.make({ month: step.model.summaryMonth }));
+  const txCmds = refreshTransactionsForTab(next.model);
+  return txCmds.length > 0 ? next.run(...txCmds) : next;
 }
 
 export const DentApp = Html.component({
@@ -267,37 +101,37 @@ export const DentApp = Html.component({
   message: Message,
 }).make({
   init: ($) =>
-    $.set({
-      accounts: [],
-      selectedAccountId: null,
-      transactions: [],
-      transferCandidates: [],
-      summary: null,
-      summaryMonth: "",
-      loadingAccounts: true,
-      loadingTransactions: false,
-      error: null,
-
-      newAccountName: "",
-      newAccountType: "checking",
-      newAccountBalance: "0.00",
-
-      editingAccountId: null,
-      editAccountName: "",
-      editAccountType: "checking",
-      editAccountBalance: "0.00",
-
-      newTxDate: todayIsoDate(),
-      newTxMerchant: "",
-      newTxDirection: "outflow",
-      newTxAmount: "",
-    })
-      .run(LoadAccounts.make())
-      .run(LoadTransferCandidates.make())
-      .run(LoadSpendingSummary.make({ month: "" })),
+    $.set(initialModel(todayIsoDate())).run(
+      LoadAccounts.make(),
+      LoadCategories.make({ includeArchived: true }),
+      LoadRules.make(),
+      LoadTransferCandidates.make(),
+      LoadSpendingSummary.make({ month: "" }),
+    ),
 
   update: ($, message) =>
     Message.match(message, {
+      SwitchedTab: ({ tab }) => {
+        const next = $.evolve({
+          activeTab: tab,
+          error: null,
+          notice: null,
+          loadingAllTransactions:
+            tab === "transactions" ? true : $.model.loadingAllTransactions,
+        });
+        if (tab === "transactions") {
+          return next.run(
+            LoadAllTransactions.make(buildFilterQuery(next.model)),
+          );
+        }
+        if (tab === "accounts" && next.model.selectedAccountId !== null) {
+          return next.run(
+            LoadTransactions.make({ accountId: next.model.selectedAccountId }),
+          );
+        }
+        return next;
+      },
+
       LoadedAccounts: ({ accounts }) => {
         const currentSelected = $.model.selectedAccountId;
         const stillExists =
@@ -329,6 +163,28 @@ export const DentApp = Html.component({
         });
       },
 
+      LoadedAllTransactions: ({ transactions }) =>
+        $.evolve({
+          allTransactions: transactions,
+          loadingAllTransactions: false,
+        }),
+
+      LoadedCategories: ({ categories }) =>
+        $.evolve({
+          categories,
+          loadingCategories: false,
+          newRuleCategoryId: resolveDefaultRuleCategoryId(
+            $.model.newRuleCategoryId,
+            categories,
+          ),
+        }),
+
+      LoadedRules: ({ rules }) =>
+        $.evolve({
+          rules,
+          loadingRules: false,
+        }),
+
       LoadedTransferCandidates: ({ candidates }) =>
         $.evolve({ transferCandidates: candidates }),
 
@@ -337,7 +193,7 @@ export const DentApp = Html.component({
       UpdatedSummaryMonth: ({ value }) => {
         const trimmed = value.trim();
         const next = $.evolve({ summaryMonth: value, error: null });
-        if (trimmed === "" || VALID_MONTH_RE.test(trimmed)) {
+        if (trimmed === "" || isValidIsoMonth(trimmed)) {
           return next.run(LoadSpendingSummary.make({ month: trimmed }));
         }
         return next;
@@ -355,10 +211,14 @@ export const DentApp = Html.component({
         $.evolve({
           loadingAccounts: false,
           loadingTransactions: false,
+          loadingAllTransactions: false,
+          loadingCategories: false,
+          loadingRules: false,
           error: errMsg,
         }),
 
       DismissedError: () => $.evolve({ error: null }),
+      DismissedNotice: () => $.evolve({ notice: null }),
 
       UpdatedNewAccountName: ({ value }) =>
         $.evolve({ newAccountName: value, error: null }),
@@ -506,19 +366,33 @@ export const DentApp = Html.component({
                   b.createdAt.localeCompare(a.createdAt),
               )
             : $.model.transactions;
-        const next = $.evolve({
-          accounts: updatedAccounts,
-          transactions: updatedTransactions,
-          newTxMerchant: "",
-          newTxAmount: "",
-          error: null,
-        });
         return refreshAfterTransactionChange(
-          next,
-          $.model.selectedAccountId,
-          $.model.summaryMonth,
+          $.evolve({
+            accounts: updatedAccounts,
+            transactions: updatedTransactions,
+            newTxMerchant: "",
+            newTxAmount: "",
+            error: null,
+          }),
         );
       },
+
+      ChangedTransactionCategory: ({ transactionId, categoryId }) =>
+        $.evolve({ error: null }).run(
+          RecategorizeTransactionCmd.make({
+            id: transactionId,
+            input: { categoryId },
+          }),
+        ),
+
+      RecategorizedTransaction: ({ transaction }) =>
+        $.evolve({
+          transactions: replaceTransactions($.model.transactions, [transaction]),
+          allTransactions: replaceTransactions($.model.allTransactions, [
+            transaction,
+          ]),
+          error: null,
+        }),
 
       RequestedConfirmTransfer: ({ transactionId, counterpartId }) =>
         $.evolve({ error: null }).run(
@@ -532,10 +406,12 @@ export const DentApp = Html.component({
               transaction,
               counterpart,
             ]),
+            allTransactions: replaceTransactions($.model.allTransactions, [
+              transaction,
+              counterpart,
+            ]),
             error: null,
           }),
-          $.model.selectedAccountId,
-          $.model.summaryMonth,
         ),
 
       RequestedUnlinkTransfer: ({ transactionId }) =>
@@ -550,10 +426,12 @@ export const DentApp = Html.component({
               transaction,
               counterpart,
             ]),
+            allTransactions: replaceTransactions($.model.allTransactions, [
+              transaction,
+              counterpart,
+            ]),
             error: null,
           }),
-          $.model.selectedAccountId,
-          $.model.summaryMonth,
         ),
 
       RequestedUpdateTransactionKind: ({ transactionId, kind }) =>
@@ -564,21 +442,269 @@ export const DentApp = Html.component({
       UpdatedTransactionKind: ({ transaction }) =>
         refreshAfterTransactionChange(
           $.evolve({
-            transactions: replaceTransactions($.model.transactions, [
+            transactions: replaceTransactions($.model.transactions, [transaction]),
+            allTransactions: replaceTransactions($.model.allTransactions, [
               transaction,
             ]),
             error: null,
           }),
-          $.model.selectedAccountId,
-          $.model.summaryMonth,
         ),
+
+      UpdatedFilterMonth: ({ value }) => {
+        const next = $.evolve({ filterMonth: value, error: null });
+        const trimmed = value.trim();
+        if (trimmed.length > 0 && !isValidIsoMonth(trimmed)) {
+          return next;
+        }
+        return next.run(
+          LoadAllTransactions.make(buildFilterQuery(next.model)),
+        );
+      },
+
+      UpdatedFilterAccount: ({ value }) => {
+        const next = $.evolve({ filterAccountId: value, error: null });
+        return next.run(
+          LoadAllTransactions.make(buildFilterQuery(next.model)),
+        );
+      },
+
+      UpdatedFilterCategory: ({ value }) => {
+        const next = $.evolve({
+          filterCategoryId: value,
+          filterUncategorized: value.length > 0 ? false : $.model.filterUncategorized,
+          error: null,
+        });
+        return next.run(
+          LoadAllTransactions.make(buildFilterQuery(next.model)),
+        );
+      },
+
+      ToggledFilterUncategorized: () => {
+        const nextUncategorized = !$.model.filterUncategorized;
+        const next = $.evolve({
+          filterUncategorized: nextUncategorized,
+          filterCategoryId: nextUncategorized ? "" : $.model.filterCategoryId,
+          error: null,
+        });
+        return next.run(
+          LoadAllTransactions.make(buildFilterQuery(next.model)),
+        );
+      },
+
+      UpdatedFilterSearch: ({ value }) => {
+        const next = $.evolve({ filterSearch: value, error: null });
+        return next.run(
+          LoadAllTransactions.make(buildFilterQuery(next.model)),
+        );
+      },
+
+      ClearedTxFilters: () => {
+        const next = $.evolve({
+          filterMonth: "",
+          filterAccountId: "",
+          filterCategoryId: "",
+          filterUncategorized: false,
+          filterSearch: "",
+          error: null,
+        });
+        return next.run(LoadAllTransactions.make({}));
+      },
+
+      UpdatedNewCategoryName: ({ value }) =>
+        $.evolve({ newCategoryName: value, error: null }),
+
+      SubmittedNewCategory: () => {
+        const name = $.model.newCategoryName.trim();
+        if (name.length === 0) {
+          return $.evolve({ error: "Category name cannot be empty." });
+        }
+        return $.evolve({ error: null }).run(CreateCategoryCmd.make({ name }));
+      },
+
+      CreatedCategory: ({ category }) => {
+        const nextCategories = [...$.model.categories, category];
+        return $.evolve({
+          categories: nextCategories,
+          newCategoryName: "",
+          newRuleCategoryId: resolveDefaultRuleCategoryId(
+            $.model.newRuleCategoryId,
+            nextCategories,
+          ),
+          error: null,
+        });
+      },
+
+      ToggledShowArchivedCategories: () =>
+        $.evolve({ showArchivedCategories: !$.model.showArchivedCategories }),
+
+      StartedEditCategory: ({ category }) =>
+        $.evolve({
+          editingCategoryId: category.id,
+          editCategoryName: category.name,
+          error: null,
+        }),
+
+      CancelledEditCategory: () => $.evolve({ editingCategoryId: null }),
+
+      UpdatedEditCategoryName: ({ value }) =>
+        $.evolve({ editCategoryName: value, error: null }),
+
+      SubmittedEditCategory: () => {
+        const id = $.model.editingCategoryId;
+        if (id === null) return $.model;
+        const name = $.model.editCategoryName.trim();
+        if (name.length === 0) {
+          return $.evolve({ error: "Category name cannot be empty." });
+        }
+        return $.evolve({ error: null }).run(
+          UpdateCategoryCmd.make({ id, input: { name } }),
+        );
+      },
+
+      ToggledArchiveCategory: ({ category }) =>
+        $.evolve({ error: null }).run(
+          UpdateCategoryCmd.make({
+            id: category.id,
+            input: { archived: category.archivedAt === null },
+          }),
+        ),
+
+      UpdatedCategory: ({ category }) => {
+        const nextCategories = $.model.categories.map((c) =>
+          c.id === category.id ? category : c,
+        );
+        return $.evolve({
+          categories: nextCategories,
+          editingCategoryId: null,
+          newRuleCategoryId: resolveDefaultRuleCategoryId(
+            $.model.newRuleCategoryId,
+            nextCategories,
+          ),
+          error: null,
+        });
+      },
+
+      UpdatedNewRulePattern: ({ value }) =>
+        $.evolve({ newRulePattern: value, error: null }),
+      UpdatedNewRuleCategoryId: ({ value }) =>
+        $.evolve({ newRuleCategoryId: value, error: null }),
+
+      SubmittedNewRule: () => {
+        const pattern = $.model.newRulePattern.trim();
+        if (pattern.length === 0) {
+          return $.evolve({ error: "Merchant pattern cannot be empty." });
+        }
+        const categoryId = resolveDefaultRuleCategoryId(
+          $.model.newRuleCategoryId,
+          $.model.categories,
+        );
+        if (categoryId.length === 0) {
+          return $.evolve({ error: "Create an active Category first." });
+        }
+        return $.evolve({ error: null }).run(
+          CreateRuleCmd.make({ pattern, categoryId }),
+        );
+      },
+
+      CreatedRule: ({ rule }) =>
+        $.evolve({
+          rules: [...$.model.rules, rule],
+          newRulePattern: "",
+          error: null,
+        }),
+
+      StartedEditRule: ({ rule }) =>
+        $.evolve({
+          editingRuleId: rule.id,
+          editRulePattern: rule.pattern,
+          editRuleCategoryId: resolveDefaultRuleCategoryId(
+            rule.categoryId,
+            $.model.categories,
+          ),
+          error: null,
+        }),
+
+      CancelledEditRule: () => $.evolve({ editingRuleId: null }),
+      UpdatedEditRulePattern: ({ value }) =>
+        $.evolve({ editRulePattern: value, error: null }),
+      UpdatedEditRuleCategoryId: ({ value }) =>
+        $.evolve({ editRuleCategoryId: value, error: null }),
+
+      SubmittedEditRule: () => {
+        const id = $.model.editingRuleId;
+        if (id === null) return $.model;
+        const pattern = $.model.editRulePattern.trim();
+        if (pattern.length === 0) {
+          return $.evolve({ error: "Merchant pattern cannot be empty." });
+        }
+        const categoryId = resolveDefaultRuleCategoryId(
+          $.model.editRuleCategoryId,
+          $.model.categories,
+        );
+        if (categoryId.length === 0) {
+          return $.evolve({ error: "Select an active Category first." });
+        }
+        return $.evolve({ error: null }).run(
+          UpdateRuleCmd.make({
+            id,
+            input: {
+              pattern,
+              categoryId,
+            },
+          }),
+        );
+      },
+
+      UpdatedRule: ({ rule }) =>
+        $.evolve({
+          rules: $.model.rules.map((r) => (r.id === rule.id ? rule : r)),
+          editingRuleId: null,
+          error: null,
+        }),
+
+      MovedRule: ({ ruleId, direction }) => {
+        const ids = $.model.rules.map((r) => r.id);
+        const idx = ids.indexOf(ruleId);
+        if (idx === -1) return $.model;
+        const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+        if (targetIdx < 0 || targetIdx >= ids.length) return $.model;
+        const nextIds = [...ids];
+        [nextIds[idx], nextIds[targetIdx]] = [
+          nextIds[targetIdx]!,
+          nextIds[idx]!,
+        ];
+        return $.evolve({ error: null }).run(
+          ReorderRulesCmd.make({ ruleIds: nextIds }),
+        );
+      },
+
+      ReorderedRules: ({ rules }) => $.evolve({ rules, error: null }),
+
+      ClickedDeleteRule: ({ ruleId }) =>
+        $.evolve({ error: null }).run(DeleteRuleCmd.make({ id: ruleId })),
+
+      DeletedRule: ({ ruleId }) =>
+        $.evolve({
+          rules: $.model.rules.filter((r) => r.id !== ruleId),
+          error: null,
+        }),
+
+      ClickedApplyRules: () =>
+        $.evolve({ error: null, notice: null }).run(ApplyRulesCmd.make()),
+
+      AppliedRules: ({ updatedCount }) => {
+        const noun = updatedCount === 1 ? "Transaction" : "Transactions";
+        const next = $.evolve({
+          notice: `Applied rules to ${updatedCount} ${noun}.`,
+          error: null,
+        });
+        const refresh = refreshTransactionsForTab(next.model);
+        return refresh.length > 0 ? next.run(...refresh) : next;
+      },
     }),
 
-  view: (h, model) => {
-    const selectedAccount =
-      model.accounts.find((a) => a.id === model.selectedAccountId) ?? null;
-
-    return h.div.class("dent-shell").children(
+  view: (h, model) =>
+    h.div.class("dent-shell").children(
       h.header.class("dent-header").children(
         h.div.class("dent-brand").children(
           h.h1.class("dent-title").children("dent"),
@@ -586,6 +712,26 @@ export const DentApp = Html.component({
             .class("dent-subtitle")
             .children("Self-hosted budgeting & debt payoff"),
         ),
+        h.nav
+          .class("dent-nav")
+          .attrs({ "aria-label": "Primary navigation" })
+          .children(
+            h.button
+              .class("nav-tab", model.activeTab === "accounts" && "active")
+              .attr("type", "button")
+              .on("click", Message.SwitchedTab({ tab: "accounts" }))
+              .children("Accounts"),
+            h.button
+              .class("nav-tab", model.activeTab === "transactions" && "active")
+              .attr("type", "button")
+              .on("click", Message.SwitchedTab({ tab: "transactions" }))
+              .children("Transactions"),
+            h.button
+              .class("nav-tab", model.activeTab === "categories" && "active")
+              .attr("type", "button")
+              .on("click", Message.SwitchedTab({ tab: "categories" }))
+              .children("Categories & Rules"),
+          ),
       ),
 
       renderSummaryBar(h, model),
@@ -603,10 +749,23 @@ export const DentApp = Html.component({
           )
         : "",
 
-      h.main.class("dent-grid").children(
-        renderAccountPanel(h, model),
-        renderTransactionPanel(h, model, selectedAccount),
+      model.notice !== null
+        ? h.div.class("dent-notice").attr("role", "status").children(
+            h.span.children(model.notice),
+            h.button
+              .class("btn btn-ghost")
+              .attr("type", "button")
+              .on("click", Message.DismissedNotice())
+              .children("Dismiss"),
+          )
+        : "",
+
+      h.main.children(
+        model.activeTab === "accounts"
+          ? renderAccountsView(h, model)
+          : model.activeTab === "transactions"
+            ? renderTransactionsView(h, model)
+            : renderCategoriesRulesView(h, model),
       ),
-    );
-  },
+    ),
 });
