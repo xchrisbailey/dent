@@ -7,6 +7,7 @@ import {
   CreateDebtInput,
   CreateRuleInput,
   CreateTransactionInput,
+  EnrollTellerInput,
   ImportCsvInput,
   ImportOfxInput,
   PayoffStrategy,
@@ -28,10 +29,20 @@ import {
   PasskeyBrowser,
   type PasskeyBrowserShape,
 } from "./PasskeyBrowser.ts";
+import {
+  defaultTellerConnectBrowser,
+  TellerConnectBrowser,
+  type TellerConnectBrowserShape,
+} from "./TellerConnectBrowser.ts";
 
 const getPasskeyBrowser: Effect.Effect<PasskeyBrowserShape> =
   Effect.serviceOption(PasskeyBrowser).pipe(
     Effect.map(Option.getOrElse(() => defaultPasskeyBrowser)),
+  );
+
+const getTellerConnectBrowser: Effect.Effect<TellerConnectBrowserShape> =
+  Effect.serviceOption(TellerConnectBrowser).pipe(
+    Effect.map(Option.getOrElse(() => defaultTellerConnectBrowser)),
   );
 
 export class LoadAuthStatus extends Command.Service<LoadAuthStatus>()(
@@ -945,6 +956,121 @@ export class UnmarkDebtPaidCmd extends Command.Service<UnmarkDebtPaidCmd>()(
   );
 }
 
+export class LoadSyncStatus extends Command.Service<LoadSyncStatus>()(
+  "dent/LoadSyncStatus",
+  { success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return () =>
+        api.getSyncStatus().pipe(
+          Effect.match({
+            onSuccess: (syncStatus) => Message.LoadedSyncStatus({ syncStatus }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class ConnectTellerCmd extends Command.Service<ConnectTellerCmd>()(
+  "dent/ConnectTeller",
+  {
+    args: Schema.Struct({
+      applicationId: Schema.String,
+      environment: Schema.String,
+      enrollmentId: Schema.NullOr(Schema.String),
+    }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      const browser = yield* getTellerConnectBrowser;
+      return ({ applicationId, environment, enrollmentId }) =>
+        Effect.gen(function* () {
+          const connected = yield* browser.openConnect({
+            applicationId,
+            environment,
+            ...(enrollmentId ? { enrollmentId } : {}),
+          });
+          return yield* api.enrollTeller({
+            accessToken: connected.accessToken,
+            ...(connected.institutionName
+              ? { institutionName: connected.institutionName }
+              : {}),
+            ...(enrollmentId
+              ? { enrollmentId }
+              : connected.enrollmentId
+                ? { enrollmentId: connected.enrollmentId }
+                : {}),
+          });
+        }).pipe(
+          Effect.match({
+            onSuccess: (result) => Message.CompletedTellerEnroll({ result }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class EnrollTellerTokenCmd extends Command.Service<EnrollTellerTokenCmd>()(
+  "dent/EnrollTellerToken",
+  { args: EnrollTellerInput, success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return (input) =>
+        api.enrollTeller(input).pipe(
+          Effect.match({
+            onSuccess: (result) => Message.CompletedTellerEnroll({ result }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class RunSyncAllCmd extends Command.Service<RunSyncAllCmd>()(
+  "dent/RunSyncAll",
+  { success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return () =>
+        api.runSyncAll().pipe(
+          Effect.match({
+            onSuccess: (result) => Message.CompletedSyncAll({ result }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class SyncAccountCmd extends Command.Service<SyncAccountCmd>()(
+  "dent/SyncAccount",
+  { args: Schema.Struct({ accountId: Schema.String }), success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ accountId }) =>
+        api.syncAccount(accountId).pipe(
+          Effect.match({
+            onSuccess: (result) => Message.CompletedAccountSync({ result }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
 export const DentCommandsLive = Layer.mergeAll(
   LoadAuthStatus.layer,
   LoadBackupStatus.layer,
@@ -990,4 +1116,9 @@ export const DentCommandsLive = Layer.mergeAll(
   ArchiveDebtCmd.layer,
   MarkDebtPaidCmd.layer,
   UnmarkDebtPaidCmd.layer,
+  LoadSyncStatus.layer,
+  ConnectTellerCmd.layer,
+  EnrollTellerTokenCmd.layer,
+  RunSyncAllCmd.layer,
+  SyncAccountCmd.layer,
 );

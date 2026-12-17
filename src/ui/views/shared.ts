@@ -162,6 +162,9 @@ export function renderTransactionRow(
         tx.transferCandidateId !== null && tx.linkedTransferId === null
           ? h.span.class("badge candidate-badge").children("Candidate")
           : "",
+        tx.pending
+          ? h.span.class("badge badge-warn").children("Pending")
+          : "",
         tx.categoryUserModified
           ? h.span.class("badge badge-manual").children("Manual")
           : "",

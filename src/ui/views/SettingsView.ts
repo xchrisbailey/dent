@@ -12,6 +12,11 @@ export function renderSettingsView(h: DentView, model: Model) {
   const authenticated = auth?.authenticated ?? false;
   const passkeys = auth?.passkeys ?? [];
   const backups = model.backupStatus;
+  const syncStatus = model.syncStatus;
+  const tellerConfigured = syncStatus?.tellerConfigured ?? false;
+  const canLaunchConnect =
+    tellerConfigured && Boolean(syncStatus?.tellerAppId);
+  const enrollments = syncStatus?.enrollments ?? [];
 
   return h.main.class("settings-grid").children(
     h.section.class("card").children(
@@ -149,6 +154,138 @@ export function renderSettingsView(h: DentView, model: Model) {
                 .on("click", Message.ClickedRunBackup())
                 .children("Run Backup Now"),
             ),
+          ),
+    ),
+
+    h.section.class("card").children(
+      h.div.class("panel-head").children(
+        h.h2.children("Bank Sync (Teller.io)"),
+        h.span
+          .class("badge", tellerConfigured ? "badge-active" : undefined)
+          .children(tellerConfigured ? "Configured" : "Not configured"),
+      ),
+      syncStatus === null
+        ? h.p.class("muted").children("Loading bank sync status...")
+        : h.div.class("bank-sync-settings").children(
+            h.p.class("muted").children(
+              tellerConfigured
+                ? `Teller environment: ${syncStatus.tellerEnv}. Access tokens are encrypted with AES-256-GCM at rest.`
+                : "Set DENT_ENCRYPTION_KEY, DENT_TELLER_APP_ID, DENT_TELLER_CERT_PATH, and DENT_TELLER_KEY_PATH (0600) to enable live Teller bank sync.",
+            ),
+
+            h.div.class("row-actions").children(
+              canLaunchConnect
+                ? h.button
+                    .class("btn btn-primary")
+                    .attr("type", "button")
+                    .disabled(model.busyEnrollTeller)
+                    .on("click", () =>
+                      Message.ClickedConnectTeller({ enrollmentId: null }),
+                    )
+                    .children(
+                      model.busyEnrollTeller
+                        ? "Connecting..."
+                        : "Connect Bank with Teller",
+                    )
+                : "",
+              enrollments.length > 0
+                ? h.button
+                    .class("btn btn-ghost")
+                    .attr("type", "button")
+                    .disabled(model.syncingAll || model.syncingAccountId !== null)
+                    .on("click", Message.ClickedSyncAll())
+                    .children(model.syncingAll ? "Syncing..." : "Sync now")
+                : "",
+            ),
+
+            enrollments.length === 0
+              ? h.p.class("muted").children("No bank connections yet.")
+              : h.ul.class("item-list").children(
+                  ...enrollments.map((enr) =>
+                    h.li.class("tx-row").children(
+                      h.div.class("tx-info").children(
+                        h.div.class("tx-title-line").children(
+                          h.span.class("tx-merchant").children(enr.institutionName),
+                          h.span
+                            .class(
+                              "badge",
+                              enr.status === "active"
+                                ? "badge-active"
+                                : "badge-danger",
+                            )
+                            .children(
+                              enr.status === "active"
+                                ? "Active"
+                                : enr.status === "relink_required"
+                                  ? "Re-link required"
+                                  : "Error",
+                            ),
+                        ),
+                        enr.lastError
+                          ? h.span.class("negative sync-error").children(enr.lastError)
+                          : h.span
+                              .class("tx-date")
+                              .children(`Updated ${enr.updatedAt}`),
+                      ),
+                      enr.status !== "active" && canLaunchConnect
+                        ? h.button
+                            .class("btn btn-primary btn-sm")
+                            .attr("type", "button")
+                            .disabled(model.busyEnrollTeller)
+                            .on("click", () =>
+                              Message.ClickedConnectTeller({
+                                enrollmentId: enr.id,
+                              }),
+                            )
+                            .children("Re-link")
+                        : "",
+                    ),
+                  ),
+                ),
+
+            h.form
+              .class("stack-form")
+              .on("submit", Message.SubmittedManualTellerEnroll())
+              .children(
+                h.h3.children("Manual Teller Token"),
+                h.div.class("field-row").children(
+                  h.div.class("field").children(
+                    h.label
+                      .attr("for", "teller-token-input")
+                      .children("Teller access token"),
+                    h.input
+                      .attrs({
+                        id: "teller-token-input",
+                        type: "password",
+                        placeholder: "token_...",
+                      })
+                      .value(model.manualTellerToken)
+                      .on("input", ({ value }) =>
+                        Message.UpdatedManualTellerToken({ value }),
+                      ),
+                  ),
+                  h.div.class("field").children(
+                    h.label
+                      .attr("for", "teller-institution-input")
+                      .children("Institution name (optional)"),
+                    h.input
+                      .attrs({
+                        id: "teller-institution-input",
+                        type: "text",
+                        placeholder: "e.g. Chase",
+                      })
+                      .value(model.manualTellerInstitution)
+                      .on("input", ({ value }) =>
+                        Message.UpdatedManualTellerInstitution({ value }),
+                      ),
+                  ),
+                ),
+                h.button
+                  .class("btn btn-ghost")
+                  .attr("type", "submit")
+                  .disabled(model.busyEnrollTeller)
+                  .children("Link Teller Token"),
+              ),
           ),
     ),
   );

@@ -10,7 +10,14 @@ import {
   BackupService,
   makeBackupSchedulerLayer,
 } from "../services/BackupService.ts";
+import {
+  BankSyncService,
+  makeBankSyncSchedulerLayer,
+} from "../services/BankSyncService.ts";
+import { CategoryService } from "../services/CategoryService.ts";
+import { RuleService } from "../services/RuleService.ts";
 import { AppConfig, SettingsService } from "../services/SettingsService.ts";
+import { TellerBankSyncProviderLive } from "../services/TellerBankSyncProvider.ts";
 import { buildClientAssets, makeStaticRoutesLayer } from "./staticRoutes.ts";
 
 const AssetsLayer = Layer.unwrap(
@@ -44,15 +51,35 @@ const BackupSchedulerLive = makeBackupSchedulerLayer().pipe(
   Layer.provide(MigrationsLive),
 );
 
-const AppRoutesLive = Layer.mergeAll(makeApiLayer(), AssetsLayer).pipe(
-  Layer.provideMerge(MigrationsLive),
+const SchedulerSettingsLive = SettingsService.layer.pipe(
+  Layer.provide(AppConfig.fromEnv),
 );
+const SchedulerRuleLive = RuleService.layer.pipe(
+  Layer.provide(CategoryService.layer),
+);
+const SharedBankSyncLive = BankSyncService.layer.pipe(
+  Layer.provide(TellerBankSyncProviderLive.pipe(Layer.provide(AppConfig.fromEnv))),
+  Layer.provide(SchedulerRuleLive),
+  Layer.provide(SchedulerSettingsLive),
+  Layer.provide(MigrationsLive),
+  Layer.orDie,
+);
+
+const BankSyncSchedulerLive = makeBankSyncSchedulerLayer().pipe(
+  Layer.provide(SharedBankSyncLive),
+);
+
+const AppRoutesLive = Layer.mergeAll(
+  makeApiLayer({ bankSyncService: SharedBankSyncLive }),
+  AssetsLayer,
+).pipe(Layer.provideMerge(MigrationsLive));
 
 const ServerLive = Layer.mergeAll(
   HttpRouter.serve(AppRoutesLive).pipe(
     Layer.provide(BunHttpServer.layer({ hostname, port })),
   ),
   BackupSchedulerLive,
+  BankSyncSchedulerLive,
 );
 
 BunRuntime.runMain(Layer.launch(ServerLive));

@@ -8,6 +8,7 @@ import {
 import {
   Account,
   AccountNotFoundError,
+  AccountSyncResult,
   ApplyRulesResult,
   AuthActionResult,
   AuthenticationOptionsResponse,
@@ -15,6 +16,8 @@ import {
   AuthStatus,
   BackupRun,
   BackupStatus,
+  BankSyncConfigError,
+  BankSyncProviderError,
   BudgetTemplate,
   CategorizationRule,
   Category,
@@ -33,6 +36,10 @@ import {
   DebtNotFoundError,
   DebtProgress,
   DuplicateCategoryError,
+  EnrollmentExpiredError,
+  EnrollmentNotFoundError,
+  EnrollTellerInput,
+  EnrollTellerResult,
   HealthResponse,
   ImportCsvInput,
   ImportOfxInput,
@@ -49,6 +56,8 @@ import {
   ReorderRulesInput,
   RuleNotFoundError,
   SpendingSummary,
+  SyncRunResult,
+  SyncStatus,
   Transaction,
   TransactionFilters,
   TransactionNotFoundError,
@@ -93,6 +102,18 @@ const ApiUnauthorizedError = UnauthorizedError.pipe(HttpApiSchema.status(401));
 const ApiDebtNotFoundError = DebtNotFoundError.pipe(HttpApiSchema.status(404));
 const ApiDebtAccountAlreadyLinkedError = DebtAccountAlreadyLinkedError.pipe(
   HttpApiSchema.status(409),
+);
+const ApiEnrollmentNotFoundError = EnrollmentNotFoundError.pipe(
+  HttpApiSchema.status(404),
+);
+const ApiEnrollmentExpiredError = EnrollmentExpiredError.pipe(
+  HttpApiSchema.status(401),
+);
+const ApiBankSyncProviderError = BankSyncProviderError.pipe(
+  HttpApiSchema.status(502),
+);
+const ApiBankSyncConfigError = BankSyncConfigError.pipe(
+  HttpApiSchema.status(503),
 );
 
 export const AccountsGroup = HttpApiGroup.make("accounts")
@@ -456,6 +477,45 @@ export const DebtsGroup = HttpApiGroup.make("debts")
     }),
   );
 
+export const SyncGroup = HttpApiGroup.make("sync")
+  .add(
+    HttpApiEndpoint.get("status", "/sync/status", {
+      success: SyncStatus,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("enrollTeller", "/sync/enrollments/teller", {
+      payload: EnrollTellerInput,
+      success: EnrollTellerResult.pipe(HttpApiSchema.status(201)),
+      error: [
+        ApiAccountNotFoundError,
+        ApiEnrollmentNotFoundError,
+        ApiEnrollmentExpiredError,
+        ApiBankSyncProviderError,
+        ApiBankSyncConfigError,
+        ApiValidationError,
+      ],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("runAll", "/sync/run", {
+      success: SyncRunResult,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("syncAccount", "/accounts/:accountId/sync", {
+      params: { accountId: Schema.String },
+      success: AccountSyncResult,
+      error: [
+        ApiAccountNotFoundError,
+        ApiEnrollmentExpiredError,
+        ApiBankSyncProviderError,
+        ApiBankSyncConfigError,
+        ApiValidationError,
+      ],
+    }),
+  );
+
 export const DentApi = HttpApi.make("DentApi")
   .add(
     SystemGroup,
@@ -470,5 +530,6 @@ export const DentApi = HttpApi.make("DentApi")
     ImportsGroup,
     BudgetsGroup,
     DebtsGroup,
+    SyncGroup,
   )
   .prefix("/api");

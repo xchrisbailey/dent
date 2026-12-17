@@ -1,6 +1,7 @@
 import { Context, Effect, Layer } from "effect";
 import type {
   Account,
+  AccountSyncResult,
   ApplyRulesResult,
   AuthActionResult,
   AuthenticationOptionsResponse,
@@ -21,6 +22,8 @@ import type {
   DebtDueDateItem,
   DebtDueDates,
   DebtProgress,
+  EnrollTellerInput,
+  EnrollTellerResult,
   ImportCsvInput,
   ImportOfxInput,
   ImportResult,
@@ -33,6 +36,8 @@ import type {
   RegistrationVerifyInput,
   ReorderRulesInput,
   SpendingSummary,
+  SyncRunResult,
+  SyncStatus,
   Transaction,
   TransactionFilters,
   TransactionKind,
@@ -178,6 +183,14 @@ export interface ApiClientShape {
     id: string,
     month?: string,
   ) => Effect.Effect<DebtDueDateItem, Error>;
+  readonly getSyncStatus: () => Effect.Effect<SyncStatus, Error>;
+  readonly enrollTeller: (
+    input: EnrollTellerInput,
+  ) => Effect.Effect<EnrollTellerResult, Error>;
+  readonly runSyncAll: () => Effect.Effect<SyncRunResult, Error>;
+  readonly syncAccount: (
+    accountId: string,
+  ) => Effect.Effect<AccountSyncResult, Error>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -463,5 +476,20 @@ export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
         { method: "DELETE" },
       );
     },
+    getSyncStatus: () => requestJson<SyncStatus>("/api/sync/status"),
+    enrollTeller: (input) =>
+      requestJson<EnrollTellerResult>("/api/sync/enrollments/teller", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    runSyncAll: () =>
+      requestJson<SyncRunResult>("/api/sync/run", {
+        method: "POST",
+      }),
+    syncAccount: (accountId) =>
+      requestJson<AccountSyncResult>(
+        `/api/accounts/${encodeURIComponent(accountId)}/sync`,
+        { method: "POST" },
+      ),
   });
 }

@@ -7,6 +7,7 @@ import { makeDatabaseLayer } from "../../src/db/layer.ts";
 import { runMigrations } from "../../src/db/migrations.ts";
 import { makeStaticRoutesLayer } from "../../src/server/staticRoutes.ts";
 import type { WebAuthnVerifier } from "../../src/services/AuthService.ts";
+import type { BankSyncProvider } from "../../src/services/BankSyncProvider.ts";
 import type { AppConfigValues } from "../../src/services/SettingsService.ts";
 
 export interface TestApp {
@@ -47,6 +48,13 @@ export async function makeTestApp(options?: {
   readonly rpId?: string;
   readonly origin?: string;
   readonly webAuthnVerifier?: Layer.Layer<WebAuthnVerifier>;
+  readonly encryptionKey?: string;
+  readonly tellerCertPath?: string;
+  readonly tellerKeyPath?: string;
+  readonly tellerAppId?: string;
+  readonly tellerEnv?: string;
+  readonly tellerApiUrl?: string;
+  readonly bankSyncProvider?: Layer.Layer<BankSyncProvider>;
 }): Promise<TestApp> {
   const { clock, setTime, advanceTime } = makeControllableClock(
     options?.initialTimeMs,
@@ -61,13 +69,23 @@ export async function makeTestApp(options?: {
     sessionSecret: options?.sessionSecret,
     rpId: options?.rpId,
     origin: options?.origin,
+    encryptionKey: options?.encryptionKey,
+    tellerCertPath: options?.tellerCertPath,
+    tellerKeyPath: options?.tellerKeyPath,
+    tellerAppId: options?.tellerAppId,
+    tellerEnv: options?.tellerEnv,
+    tellerApiUrl: options?.tellerApiUrl,
   };
   const staticRoutes = makeStaticRoutesLayer({
     clientJs: "// test app bundle",
     stylesCss: "/* test styles */",
   });
   const appLayer = Layer.mergeAll(
-    makeApiLayer({ config, webAuthnVerifier: options?.webAuthnVerifier }),
+    makeApiLayer({
+      config,
+      webAuthnVerifier: options?.webAuthnVerifier,
+      bankSyncProvider: options?.bankSyncProvider,
+    }),
     staticRoutes,
   ).pipe(
     Layer.provideMerge(migrationsLayer),

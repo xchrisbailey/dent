@@ -124,7 +124,7 @@ export function detectCandidatesWithSql(
     `;
 
     const rows = yield* sql<TransactionRow>`
-      SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
+      SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, pending, created_at
       FROM transactions
       WHERE linked_transfer_id IS NULL
         AND amount_cents != 0
@@ -154,7 +154,7 @@ function queryCandidatesWithSql(
 ): Effect.Effect<ReadonlyArray<TransferCandidate>, SqlError> {
   return Effect.gen(function* () {
     const rows = yield* sql<TransactionRow>`
-      SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
+      SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, pending, created_at
       FROM transactions
       WHERE transfer_candidate_id IS NOT NULL
         AND linked_transfer_id IS NULL
@@ -194,7 +194,7 @@ function getTransactionOrFail(
 ): Effect.Effect<Transaction, TransactionNotFoundError | SqlError> {
   return Effect.gen(function* () {
     const rows = yield* sql<TransactionRow>`
-      SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
+      SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, pending, created_at
       FROM transactions
       WHERE id = ${transactionId}
     `;

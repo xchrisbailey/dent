@@ -19,6 +19,7 @@ export interface TransactionRow {
   readonly kind_user_modified: number;
   readonly linked_transfer_id: string | null;
   readonly transfer_candidate_id: string | null;
+  readonly pending?: number;
   readonly created_at: string;
 }
 
@@ -49,6 +50,7 @@ export function rowToTransaction(row: TransactionRow): Transaction {
     kindUserModified: row.kind_user_modified !== 0,
     linkedTransferId: row.linked_transfer_id,
     transferCandidateId: row.transfer_candidate_id,
+    pending: (row.pending ?? 0) !== 0,
     createdAt: row.created_at,
   };
 }

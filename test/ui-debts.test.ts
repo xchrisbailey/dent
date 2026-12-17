@@ -19,6 +19,7 @@ import { ApiClient, type ApiClientShape } from "../src/ui/ApiClient.ts";
 import { DentApp, DentCommandsLive } from "../src/ui/DentApp.ts";
 import { makeDefaultBudgetApiStub } from "./helpers/budgetApiStub.ts";
 import { makeDefaultDebtApiStub } from "./helpers/debtApiStub.ts";
+import { makeDefaultSyncApiStub } from "./helpers/syncApiStub.ts";
 
 function makeDebtsUiApiClient(seed: {
   accounts?: Account[];
@@ -42,6 +43,7 @@ function makeDebtsUiApiClient(seed: {
   return {
     ...makeDefaultBudgetApiStub(),
     ...makeDefaultDebtApiStub(),
+    ...makeDefaultSyncApiStub(),
     listAccounts: () => Effect.succeed(accounts.map((a) => ({ ...a }))),
     createAccount: () => Effect.fail(new Error("Unused")),
     updateAccount: () => Effect.fail(new Error("Unused")),

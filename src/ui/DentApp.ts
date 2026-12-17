@@ -19,6 +19,7 @@ import {
   ApplyRulesCmd,
   ArchiveDebtCmd,
   ConfirmTransferCmd,
+  ConnectTellerCmd,
   CreateAccountCmd,
   CreateCategoryCmd,
   CreateDebtCmd,
@@ -26,6 +27,7 @@ import {
   CreateTransactionCmd,
   DeleteRuleCmd,
   DentCommandsLive,
+  EnrollTellerTokenCmd,
   ImportCsvCmd,
   ImportOfxCmd,
   LoadAccounts,
@@ -41,6 +43,7 @@ import {
   LoadPayoffPlan,
   LoadRules,
   LoadSpendingSummary,
+  LoadSyncStatus,
   LoadTransactions,
   LoadTransferCandidates,
   LoginWithPasskeyCmd,
@@ -51,6 +54,8 @@ import {
   RegisterPasskeyCmd,
   ReorderRulesCmd,
   RunBackupCmd,
+  RunSyncAllCmd,
+  SyncAccountCmd,
   TogglePasskeyAuthCmd,
   UnlinkTransferCmd,
   UnmarkDebtPaidCmd,
@@ -385,12 +390,14 @@ export const DentApp = Html.component({
           loadingRules: !locked,
           loadingBudget: !locked,
           loadingDebts: !locked,
+          loadingSync: !locked,
         });
         return locked
           ? next
           : refreshDebts(
               next.run(
                 LoadAccounts.make(),
+                LoadSyncStatus.make(),
                 LoadCategories.make({ includeArchived: true }),
                 LoadRules.make(),
                 LoadTransferCandidates.make(),
@@ -413,7 +420,7 @@ export const DentApp = Html.component({
             tab === "transactions" ? true : $.model.loadingAllTransactions,
         });
         if (tab === "settings") {
-          return next.run(LoadBackupStatus.make());
+          return next.run(LoadBackupStatus.make(), LoadSyncStatus.make());
         }
         if (tab === "budget") {
           return refreshBudget(next);
@@ -426,10 +433,15 @@ export const DentApp = Html.component({
             LoadAllTransactions.make(buildFilterQuery(next.model)),
           );
         }
-        if (tab === "accounts" && next.model.selectedAccountId !== null) {
-          return next.run(
-            LoadTransactions.make({ accountId: next.model.selectedAccountId }),
-          );
+        if (tab === "accounts") {
+          const withSync = next.run(LoadSyncStatus.make());
+          return withSync.model.selectedAccountId !== null
+            ? withSync.run(
+                LoadTransactions.make({
+                  accountId: withSync.model.selectedAccountId,
+                }),
+              )
+            : withSync;
         }
         return next;
       },
@@ -493,9 +505,11 @@ export const DentApp = Html.component({
             loadingRules: true,
             loadingBudget: true,
             loadingDebts: true,
+            loadingSync: true,
             error: null,
           }).run(
             LoadAccounts.make(),
+            LoadSyncStatus.make(),
             LoadCategories.make({ includeArchived: true }),
             LoadRules.make(),
             LoadTransferCandidates.make(),
@@ -532,6 +546,13 @@ export const DentApp = Html.component({
           editingDebtId: null,
           selectedAccountId: null,
           backupStatus: null,
+          syncStatus: null,
+          loadingSync: false,
+          syncingAll: false,
+          syncingAccountId: null,
+          busyEnrollTeller: false,
+          manualTellerToken: "",
+          manualTellerInstitution: "",
           busyPasskey: false,
           importAccountId: "",
           ...emptyImportState(),
@@ -560,6 +581,122 @@ export const DentApp = Html.component({
               ? (run.errorMessage ?? "Backup failed")
               : null,
         });
+      },
+
+      LoadedSyncStatus: ({ syncStatus }) =>
+        $.evolve({
+          syncStatus,
+          loadingSync: false,
+        }),
+
+      ClickedConnectTeller: ({ enrollmentId }) => {
+        const cfg = $.model.syncStatus;
+        if (!cfg || !cfg.tellerConfigured || !cfg.tellerAppId) {
+          return $.evolve({
+            error:
+              "Teller Connect is not configured on this server (set DENT_ENCRYPTION_KEY, DENT_TELLER_APP_ID, DENT_TELLER_CERT_PATH, DENT_TELLER_KEY_PATH).",
+          });
+        }
+        return $.evolve({
+          busyEnrollTeller: true,
+          error: null,
+          notice: null,
+        }).run(
+          ConnectTellerCmd.make({
+            applicationId: cfg.tellerAppId,
+            environment: cfg.tellerEnv,
+            enrollmentId,
+          }),
+        );
+      },
+
+      UpdatedManualTellerToken: ({ value }) =>
+        $.evolve({ manualTellerToken: value, error: null }),
+
+      UpdatedManualTellerInstitution: ({ value }) =>
+        $.evolve({ manualTellerInstitution: value, error: null }),
+
+      SubmittedManualTellerEnroll: () => {
+        const accessToken = $.model.manualTellerToken.trim();
+        if (accessToken.length === 0) {
+          return $.evolve({ error: "Teller access token cannot be empty." });
+        }
+        const institutionName = $.model.manualTellerInstitution.trim();
+        return $.evolve({
+          busyEnrollTeller: true,
+          error: null,
+          notice: null,
+        }).run(
+          EnrollTellerTokenCmd.make({
+            accessToken,
+            ...(institutionName.length > 0 ? { institutionName } : {}),
+          }),
+        );
+      },
+
+      CompletedTellerEnroll: ({ result }) => {
+        const next = $.evolve({
+          busyEnrollTeller: false,
+          manualTellerToken: "",
+          manualTellerInstitution: "",
+          error: null,
+          notice: `Connected ${result.enrollment.institutionName} (${result.accounts.length} account${result.accounts.length === 1 ? "" : "s"}).`,
+        });
+        return refreshAfterTransactionChange(
+          next.run(LoadSyncStatus.make(), LoadAccounts.make()),
+        );
+      },
+
+      ClickedSyncAll: () =>
+        $.evolve({
+          syncingAll: true,
+          error: null,
+          notice: null,
+        }).run(RunSyncAllCmd.make()),
+
+      CompletedSyncAll: ({ result }) => {
+        const firstFailure = result.results.find(
+          (r) => r.syncStatus !== "ok" && r.syncError,
+        );
+        const totalAdded = result.results.reduce(
+          (sum, r) => sum + r.addedCount,
+          0,
+        );
+        const next = $.evolve({
+          syncingAll: false,
+          error:
+            result.failedAccounts > 0
+              ? (firstFailure?.syncError ??
+                `${result.failedAccounts} account(s) failed to sync.`)
+              : null,
+          notice:
+            result.syncedAccounts > 0
+              ? `Synced ${result.syncedAccounts} account${result.syncedAccounts === 1 ? "" : "s"} (${totalAdded} new transaction${totalAdded === 1 ? "" : "s"}).`
+              : result.failedAccounts === 0
+                ? "No synced accounts connected yet."
+                : null,
+        });
+        return refreshAfterTransactionChange(
+          next.run(LoadSyncStatus.make(), LoadAccounts.make()),
+        );
+      },
+
+      ClickedSyncAccount: ({ accountId }) =>
+        $.evolve({
+          syncingAccountId: accountId,
+          error: null,
+          notice: null,
+        }).run(SyncAccountCmd.make({ accountId })),
+
+      CompletedAccountSync: ({ result }) => {
+        const next = $.evolve({
+          syncingAccountId: null,
+          error: null,
+          notice: `Synced account (${result.addedCount} new, ${result.updatedCount} updated).`,
+        });
+        return refreshAfterTransactionChange(
+          next.run(LoadSyncStatus.make(), LoadAccounts.make()),
+        );
       },
       LoadedAccounts: ({ accounts }) => {
         const currentSelected = $.model.selectedAccountId;
@@ -643,8 +780,12 @@ export const DentApp = Html.component({
           error: null,
         }).run(LoadTransactions.make({ accountId })),
 
-      FailedRequest: ({ message: errMsg }) =>
-        $.evolve({
+      FailedRequest: ({ message: errMsg }) => {
+        const wasSyncAction =
+          $.model.syncingAll ||
+          $.model.syncingAccountId !== null ||
+          $.model.busyEnrollTeller;
+        const next = $.evolve({
           loadingAuth: false,
           loadingAccounts: false,
           loadingTransactions: false,
@@ -653,11 +794,17 @@ export const DentApp = Html.component({
           loadingRules: false,
           loadingBudget: false,
           loadingDebts: false,
+          loadingSync: false,
           busyPasskey: false,
           busyBackup: false,
+          syncingAll: false,
+          syncingAccountId: null,
+          busyEnrollTeller: false,
           importing: false,
           error: errMsg,
-        }),
+        });
+        return wasSyncAction ? next.run(LoadSyncStatus.make()) : next;
+      },
 
       DismissedError: () => $.evolve({ error: null }),
       DismissedNotice: () => $.evolve({ notice: null }),
