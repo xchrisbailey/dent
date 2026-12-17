@@ -14,6 +14,7 @@ import {
 import { BackupService } from "../services/BackupService.ts";
 import { BudgetService } from "../services/BudgetService.ts";
 import { CategoryService } from "../services/CategoryService.ts";
+import { ImportService } from "../services/ImportService.ts";
 import { RuleService } from "../services/RuleService.ts";
 import {
   AppConfig,
@@ -29,6 +30,7 @@ import {
   BackupsHandlersLive,
   BudgetsHandlersLive,
   CategoriesHandlersLive,
+  ImportsHandlersLive,
   RulesHandlersLive,
   SettingsHandlersLive,
   SystemHandlersLive,
@@ -127,9 +129,13 @@ export function makeApiLayer(options?: ApiLayerOptions) {
   const TransactionLive = TransactionService.layer.pipe(
     Layer.provideMerge(RuleLive),
   );
+  const ImportLive = ImportService.layer.pipe(
+    Layer.provideMerge(RuleLive),
+  );
   const ServicesLive = Layer.mergeAll(
     AccountService.layer,
     TransactionLive,
+    ImportLive,
     TransferService.layer,
     BudgetLive,
     SettingsLive,
@@ -146,6 +152,7 @@ export function makeApiLayer(options?: ApiLayerOptions) {
     AuthHandlersLive,
     SettingsHandlersLive,
     BackupsHandlersLive,
+    ImportsHandlersLive,
     BudgetsHandlersLive,
   );
 

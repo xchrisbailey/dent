@@ -26,6 +26,9 @@ import {
   CreateTransactionInput,
   DuplicateCategoryError,
   HealthResponse,
+  ImportCsvInput,
+  ImportOfxInput,
+  ImportResult,
   InvalidTransferError,
   MonthlyBudget,
   PasskeyCredentialInfo,
@@ -310,6 +313,24 @@ export const BackupsGroup = HttpApiGroup.make("backups")
     }),
   );
 
+export const ImportsGroup = HttpApiGroup.make("imports")
+  .add(
+    HttpApiEndpoint.post("importCsv", "/accounts/:accountId/import/csv", {
+      params: { accountId: Schema.String },
+      payload: ImportCsvInput,
+      success: ImportResult,
+      error: [ApiAccountNotFoundError, ApiValidationError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("importOfx", "/accounts/:accountId/import/ofx", {
+      params: { accountId: Schema.String },
+      payload: ImportOfxInput,
+      success: ImportResult,
+      error: [ApiAccountNotFoundError, ApiValidationError],
+    }),
+  );
+
 export const BudgetsGroup = HttpApiGroup.make("budgets")
   .add(
     HttpApiEndpoint.get("getTemplate", "/budget/template", {
@@ -350,6 +371,7 @@ export const DentApi = HttpApi.make("DentApi")
     AuthGroup,
     SettingsGroup,
     BackupsGroup,
+    ImportsGroup,
     BudgetsGroup,
   )
   .prefix("/api");

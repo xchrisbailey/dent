@@ -1,10 +1,13 @@
 import { Effect, Layer, Option, Schema } from "effect";
 import { Command } from "effect/ui";
+import { HtmlFiles } from "effect/ui/html";
 import {
   CreateAccountInput,
   CreateCategoryInput,
   CreateRuleInput,
   CreateTransactionInput,
+  ImportCsvInput,
+  ImportOfxInput,
   RecategorizeTransactionInput,
   ReorderRulesInput,
   TransactionFilters,
@@ -606,6 +609,74 @@ export class ApplyRulesCmd extends Command.Service<ApplyRulesCmd>()(
   );
 }
 
+export class ReadImportFileCmd extends Command.Service<ReadImportFileCmd>()(
+  "dent/ReadImportFile",
+  { args: Schema.Struct({ file: Schema.instanceOf(File) }), success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.succeed(({ file }) =>
+      HtmlFiles.readAsText(file).pipe(
+        Effect.match({
+          onSuccess: (content) =>
+            Message.LoadedImportFile({ fileName: file.name, content }),
+          onFailure: () =>
+            Message.FailedRequest({
+              message: `Failed to read file "${file.name}"`,
+            }),
+        }),
+      ),
+    ),
+  );
+}
+
+export class ImportCsvCmd extends Command.Service<ImportCsvCmd>()(
+  "dent/ImportCsv",
+  {
+    args: Schema.Struct({
+      accountId: Schema.String,
+      input: ImportCsvInput,
+    }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ accountId, input }) =>
+        api.importCsv(accountId, input).pipe(
+          Effect.match({
+            onSuccess: (result) => Message.CompletedImport({ result }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class ImportOfxCmd extends Command.Service<ImportOfxCmd>()(
+  "dent/ImportOfx",
+  {
+    args: Schema.Struct({
+      accountId: Schema.String,
+      input: ImportOfxInput,
+    }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ accountId, input }) =>
+        api.importOfx(accountId, input).pipe(
+          Effect.match({
+            onSuccess: (result) => Message.CompletedImport({ result }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
 export class LoadBudgetTemplate extends Command.Service<LoadBudgetTemplate>()(
   "dent/LoadBudgetTemplate",
   { success: Message },
@@ -713,6 +784,9 @@ export const DentCommandsLive = Layer.mergeAll(
   ReorderRulesCmd.layer,
   DeleteRuleCmd.layer,
   ApplyRulesCmd.layer,
+  ReadImportFileCmd.layer,
+  ImportCsvCmd.layer,
+  ImportOfxCmd.layer,
   LoadBudgetTemplate.layer,
   UpdateBudgetTemplateCmd.layer,
   LoadMonthlyBudget.layer,

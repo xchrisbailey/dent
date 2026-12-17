@@ -267,6 +267,8 @@ function makeInMemoryApiClient(seed?: {
         incomeCents: 0,
         transferCount: 0,
       }),
+    importCsv: () => Effect.fail(new Error("Not used")),
+    importOfx: () => Effect.fail(new Error("Not used")),
     getAuthStatus: () =>
       Effect.succeed({
         passkeyAuthEnabled: false,

@@ -256,6 +256,8 @@ export function makeTransfersUiApiClient(seed?: {
       }),
     getSpendingSummary: (month?: string) =>
       Effect.sync(() => computeSummary(month)),
+    importCsv: () => Effect.fail(new Error("Unused")),
+    importOfx: () => Effect.fail(new Error("Unused")),
     getAuthStatus: () =>
       Effect.succeed({
         passkeyAuthEnabled: false,

@@ -173,6 +173,8 @@ function makeInMemoryApiClient(seed?: {
           transferCount,
         };
       }),
+    importCsv: () => Effect.fail(new Error("Not implemented in seed")),
+    importOfx: () => Effect.fail(new Error("Not implemented in seed")),
     ...makeDefaultBudgetApiStub(),
   };
 }

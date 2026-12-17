@@ -18,7 +18,11 @@ import {
 } from "../domain/validation.ts";
 import { CategoryService } from "./CategoryService.ts";
 import { RuleService } from "./RuleService.ts";
-import { rowToTransaction, type TransactionRow } from "./transactionRow.ts";
+import {
+  ensureAccountExistsWithSql,
+  rowToTransaction,
+  type TransactionRow,
+} from "./transactionRow.ts";
 import { detectCandidatesWithSql } from "./TransferService.ts";
 
 export class TransactionService extends Context.Service<
@@ -60,19 +64,9 @@ export class TransactionService extends Context.Service<
       const categories = yield* CategoryService;
       const rules = yield* RuleService;
 
-      const ensureAccountExists = (accountId: string) =>
-        Effect.gen(function* () {
-          const rows = yield* sql<{ readonly id: string }>`
-            SELECT id FROM accounts WHERE id = ${accountId}
-          `;
-          if (!rows[0]) {
-            return yield* new AccountNotFoundError({ accountId });
-          }
-        });
-
       const listByAccount = (accountId: string) =>
         Effect.gen(function* () {
-          yield* ensureAccountExists(accountId);
+          yield* ensureAccountExistsWithSql(sql, accountId);
           const rows = yield* sql<TransactionRow>`
             SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
             FROM transactions
@@ -157,7 +151,7 @@ export class TransactionService extends Context.Service<
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
-              yield* ensureAccountExists(accountId);
+              yield* ensureAccountExistsWithSql(sql, accountId);
               const matchedCategoryId = yield* rules.matchCategoryId(merchant);
               const rows = yield* sql<TransactionRow>`
                 INSERT INTO transactions (id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, created_at)

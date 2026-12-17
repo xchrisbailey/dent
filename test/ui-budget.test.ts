@@ -179,6 +179,8 @@ function makeBudgetUiApiClient(seed: {
         }
         return getMonthlyBudget(month);
       }),
+    importCsv: () => Effect.fail(new Error("Unused")),
+    importOfx: () => Effect.fail(new Error("Unused")),
   };
 }
 

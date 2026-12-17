@@ -1,4 +1,11 @@
-import type { Transaction, TransactionKind } from "../domain/schemas.ts";
+import { Effect } from "effect";
+import type { SqlClient } from "effect/sql";
+import type { SqlError } from "effect/sql/SqlError";
+import {
+  AccountNotFoundError,
+  type Transaction,
+  type TransactionKind,
+} from "../domain/schemas.ts";
 
 export interface TransactionRow {
   readonly id: string;
@@ -13,6 +20,20 @@ export interface TransactionRow {
   readonly linked_transfer_id: string | null;
   readonly transfer_candidate_id: string | null;
   readonly created_at: string;
+}
+
+export function ensureAccountExistsWithSql(
+  sql: SqlClient.SqlClient,
+  accountId: string,
+): Effect.Effect<void, AccountNotFoundError | SqlError> {
+  return Effect.gen(function* () {
+    const rows = yield* sql<{ readonly id: string }>`
+      SELECT id FROM accounts WHERE id = ${accountId}
+    `;
+    if (!rows[0]) {
+      return yield* new AccountNotFoundError({ accountId });
+    }
+  });
 }
 
 export function rowToTransaction(row: TransactionRow): Transaction {

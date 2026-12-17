@@ -433,7 +433,8 @@ body {
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   width: 100%;
   min-height: 42px;
   padding: 8px 10px;
@@ -442,6 +443,12 @@ body {
   background: var(--surface);
   color: var(--text);
   font: inherit;
+}
+
+.field textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85rem;
+  resize: vertical;
 }
 
 .row-actions {
@@ -693,11 +700,27 @@ body {
   color: var(--accent);
 }
 
-
+.import-layout,
 .budget-view {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.import-form {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.import-mapping,
+.budget-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-muted);
 }
 
 .budget-summary-grid {
@@ -719,13 +742,14 @@ body {
 }
 
 .budget-stat {
-  display: flex;
-  flex-direction: column;
   gap: 4px;
   padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface-muted);
+}
+
+.import-mapping h3,
+.import-preview h3 {
+  margin: 0;
+  font-size: 0.95rem;
 }
 
 .budget-stat-head {
@@ -735,10 +759,65 @@ body {
   gap: 6px;
 }
 
+.import-preview,
 .budget-stat-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.preview-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.preview-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+.preview-table th,
+.preview-table td {
+  padding: 8px 10px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.preview-table th {
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-muted);
+}
+
+.preview-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.import-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.badge-error {
+  border-color: var(--danger-border);
+  color: var(--negative);
+  background: var(--danger-bg);
+}
+
+.import-error-list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--negative);
+  font-size: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .budget-transfer-note {

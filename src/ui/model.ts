@@ -10,6 +10,8 @@ import {
   BudgetTemplate,
   CategorizationRule,
   Category,
+  ImportFormat,
+  ImportResult,
   MonthlyBudget,
   PasskeyCredentialInfo,
   SpendingSummary,
@@ -23,9 +25,13 @@ export const NavTab = Schema.Literals([
   "transactions",
   "budget",
   "categories",
+  "import",
   "settings",
 ]);
 export type NavTab = typeof NavTab.Type;
+
+export const ImportAmountMode = Schema.Literals(["signed", "split"]);
+export type ImportAmountMode = typeof ImportAmountMode.Type;
 
 export const BudgetTemplateDraftCategory = Schema.Struct({
   categoryId: Schema.String,
@@ -108,6 +114,23 @@ export const Model = Schema.Struct({
   editingRuleId: Schema.NullOr(Schema.String),
   editRulePattern: Schema.String,
   editRuleCategoryId: Schema.String,
+
+  importAccountId: Schema.String,
+  importFormat: ImportFormat,
+  importFileName: Schema.NullOr(Schema.String),
+  importContent: Schema.String,
+  importCsvHeaders: Schema.Array(Schema.String),
+  importCsvPreviewRows: Schema.Array(Schema.Array(Schema.String)),
+  importDateColumn: Schema.String,
+  importMerchantColumn: Schema.String,
+  importAmountMode: ImportAmountMode,
+  importAmountColumn: Schema.String,
+  importDebitColumn: Schema.String,
+  importCreditColumn: Schema.String,
+  importIdColumn: Schema.String,
+  importInvertSign: Schema.Boolean,
+  importing: Schema.Boolean,
+  importResult: Schema.NullOr(ImportResult),
 });
 export type Model = typeof Model.Type;
 
@@ -227,6 +250,23 @@ export const Message = UiSchema.TaggedEnum({
   ClickedApplyRules: {},
   AppliedRules: { updatedCount: Schema.Int },
 
+  UpdatedImportAccountId: { value: Schema.String },
+  UpdatedImportFormat: { value: ImportFormat },
+  SelectedImportFile: { files: Schema.Array(Schema.instanceOf(File)) },
+  LoadedImportFile: { fileName: Schema.String, content: Schema.String },
+  UpdatedImportContent: { value: Schema.String },
+  UpdatedImportDateColumn: { value: Schema.String },
+  UpdatedImportMerchantColumn: { value: Schema.String },
+  UpdatedImportAmountMode: { value: ImportAmountMode },
+  UpdatedImportAmountColumn: { value: Schema.String },
+  UpdatedImportDebitColumn: { value: Schema.String },
+  UpdatedImportCreditColumn: { value: Schema.String },
+  UpdatedImportIdColumn: { value: Schema.String },
+  ToggledImportInvertSign: {},
+  SubmittedImport: {},
+  CompletedImport: { result: ImportResult },
+  ClearedImport: {},
+
   LoadedBudgetTemplate: { template: BudgetTemplate },
   LoadedMonthlyBudget: { budget: MonthlyBudget },
   UpdatedBudgetMonth: { value: Schema.String },
@@ -262,6 +302,37 @@ export function isLoginRequired(model: Model): boolean {
     model.authStatus.passkeyAuthEnabled &&
     !model.authStatus.authenticated
   );
+}
+
+export function resolveImportAccountId(
+  model: Pick<Model, "importAccountId" | "selectedAccountId" | "accounts">,
+): string {
+  return (
+    model.importAccountId ||
+    model.selectedAccountId ||
+    model.accounts[0]?.id ||
+    ""
+  );
+}
+
+export function emptyImportState() {
+  return {
+    importFormat: "csv" as const,
+    importFileName: null as string | null,
+    importContent: "",
+    importCsvHeaders: [] as string[],
+    importCsvPreviewRows: [] as string[][],
+    importDateColumn: "",
+    importMerchantColumn: "",
+    importAmountMode: "signed" as const,
+    importAmountColumn: "",
+    importDebitColumn: "",
+    importCreditColumn: "",
+    importIdColumn: "",
+    importInvertSign: false,
+    importing: false,
+    importResult: null as ImportResult | null,
+  };
 }
 
 export function initialModel(todayIso: string): Model {
@@ -333,5 +404,8 @@ export function initialModel(todayIso: string): Model {
     editingRuleId: null,
     editRulePattern: "",
     editRuleCategoryId: "",
+
+    importAccountId: "",
+    ...emptyImportState(),
   };
 }

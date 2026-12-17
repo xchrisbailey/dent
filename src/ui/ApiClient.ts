@@ -16,6 +16,9 @@ import type {
   CreateCategoryInput,
   CreateRuleInput,
   CreateTransactionInput,
+  ImportCsvInput,
+  ImportOfxInput,
+  ImportResult,
   MonthlyBudget,
   PasskeyCredentialInfo,
   RecategorizeTransactionInput,
@@ -123,6 +126,14 @@ export interface ApiClientShape {
   readonly getSpendingSummary: (
     month?: string,
   ) => Effect.Effect<SpendingSummary, Error>;
+  readonly importCsv: (
+    accountId: string,
+    input: ImportCsvInput,
+  ) => Effect.Effect<ImportResult, Error>;
+  readonly importOfx: (
+    accountId: string,
+    input: ImportOfxInput,
+  ) => Effect.Effect<ImportResult, Error>;
   readonly getBudgetTemplate: () => Effect.Effect<BudgetTemplate, Error>;
   readonly updateBudgetTemplate: (
     input: UpdateBudgetTemplateInput,
@@ -324,6 +335,22 @@ export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
           : "";
       return requestJson<SpendingSummary>(`/api/transactions/summary${qs}`);
     },
+    importCsv: (accountId, input) =>
+      requestJson<ImportResult>(
+        `/api/accounts/${encodeURIComponent(accountId)}/import/csv`,
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
+      ),
+    importOfx: (accountId, input) =>
+      requestJson<ImportResult>(
+        `/api/accounts/${encodeURIComponent(accountId)}/import/ofx`,
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
+      ),
     getBudgetTemplate: () => requestJson<BudgetTemplate>("/api/budget/template"),
     updateBudgetTemplate: (input) =>
       requestJson<BudgetTemplate>("/api/budget/template", {
