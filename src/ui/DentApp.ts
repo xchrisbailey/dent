@@ -1,220 +1,82 @@
-import { Effect, Layer, Schema } from "effect";
-import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { formatCentsForInput, parseUsdToCents } from "../domain/money.ts";
+import type { Category } from "../domain/schemas.ts";
 import {
-  formatCents,
-  formatCentsForInput,
-  parseUsdToCents,
-} from "../domain/money.ts";
-import {
-  Account,
-  AccountType,
-  CreateAccountInput,
-  CreateTransactionInput,
-  Transaction,
-  UpdateAccountInput,
-} from "../domain/schemas.ts";
-import { ApiClient } from "./ApiClient.ts";
+  ApplyRulesCmd,
+  CreateAccountCmd,
+  CreateCategoryCmd,
+  CreateRuleCmd,
+  CreateTransactionCmd,
+  DeleteRuleCmd,
+  DentCommandsLive,
+  LoadAccounts,
+  LoadAllTransactions,
+  LoadCategories,
+  LoadRules,
+  LoadTransactions,
+  RecategorizeTransactionCmd,
+  ReorderRulesCmd,
+  UpdateAccountCmd,
+  UpdateCategoryCmd,
+  UpdateRuleCmd,
+} from "./commands.ts";
+import { initialModel, Message, Model } from "./model.ts";
+import { renderAccountsView } from "./views/AccountsView.ts";
+import { renderCategoriesRulesView } from "./views/CategoriesRulesView.ts";
+import { renderTransactionsView } from "./views/TransactionsView.ts";
 
-const ACCOUNT_TYPE_OPTIONS: ReadonlyArray<{
-  readonly value: AccountType;
-  readonly label: string;
-}> = [
-  { value: "checking", label: "Checking" },
-  { value: "savings", label: "Savings" },
-  { value: "credit_card", label: "Credit Card" },
-  { value: "loan", label: "Loan" },
-];
+export { DentCommandsLive };
 
-function formatAccountType(type: AccountType): string {
-  return (
-    ACCOUNT_TYPE_OPTIONS.find((opt) => opt.value === type)?.label ?? type
-  );
-}
+const ISO_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-const TxDirection = Schema.Literals(["outflow", "inflow"]);
-type TxDirection = typeof TxDirection.Type;
-
-const Model = Schema.Struct({
-  accounts: Schema.Array(Account),
-  selectedAccountId: Schema.NullOr(Schema.String),
-  transactions: Schema.Array(Transaction),
-  loadingAccounts: Schema.Boolean,
-  loadingTransactions: Schema.Boolean,
-  error: Schema.NullOr(Schema.String),
-
-  newAccountName: Schema.String,
-  newAccountType: AccountType,
-  newAccountBalance: Schema.String,
-
-  editingAccountId: Schema.NullOr(Schema.String),
-  editAccountName: Schema.String,
-  editAccountType: AccountType,
-  editAccountBalance: Schema.String,
-
-  newTxDate: Schema.String,
-  newTxMerchant: Schema.String,
-  newTxDirection: TxDirection,
-  newTxAmount: Schema.String,
-});
-type Model = typeof Model.Type;
-
-const Message = UiSchema.TaggedEnum({
-  LoadedAccounts: { accounts: Schema.Array(Account) },
-  LoadedTransactions: {
-    accountId: Schema.String,
-    transactions: Schema.Array(Transaction),
-  },
-  SelectedAccount: { accountId: Schema.String },
-  FailedRequest: { message: Schema.String },
-  DismissedError: {},
-
-  UpdatedNewAccountName: { value: Schema.String },
-  UpdatedNewAccountType: { value: AccountType },
-  UpdatedNewAccountBalance: { value: Schema.String },
-  SubmittedNewAccount: {},
-  CreatedAccount: { account: Account },
-
-  StartedEditAccount: { account: Account },
-  CancelledEditAccount: {},
-  UpdatedEditAccountName: { value: Schema.String },
-  UpdatedEditAccountType: { value: AccountType },
-  UpdatedEditAccountBalance: { value: Schema.String },
-  SubmittedEditAccount: {},
-  UpdatedAccount: { account: Account },
-
-  UpdatedNewTxDate: { value: Schema.String },
-  UpdatedNewTxMerchant: { value: Schema.String },
-  UpdatedNewTxDirection: { value: TxDirection },
-  UpdatedNewTxAmount: { value: Schema.String },
-  SubmittedNewTransaction: {},
-  CreatedTransaction: { transaction: Transaction },
-});
-
-class LoadAccounts extends Command.Service<LoadAccounts>()(
-  "dent/LoadAccounts",
-  { success: Message },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return () =>
-        api.listAccounts().pipe(
-          Effect.match({
-            onSuccess: (accounts) => Message.LoadedAccounts({ accounts }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
+function resolveDefaultRuleCategoryId(
+  current: string,
+  categories: ReadonlyArray<Category>,
+): string {
+  const active = categories.filter((c) => c.archivedAt === null);
+  if (active.some((c) => c.id === current)) {
+    return current;
+  }
+  return active[0]?.id ?? "";
 }
 
-class CreateAccountCmd extends Command.Service<CreateAccountCmd>()(
-  "dent/CreateAccount",
-  { args: CreateAccountInput, success: Message },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return (input) =>
-        api.createAccount(input).pipe(
-          Effect.match({
-            onSuccess: (account) => Message.CreatedAccount({ account }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
+function buildFilterQuery(model: {
+  readonly filterMonth: string;
+  readonly filterAccountId: string;
+  readonly filterCategoryId: string;
+  readonly filterUncategorized: boolean;
+  readonly filterSearch: string;
+}) {
+  const monthTrimmed = model.filterMonth.trim();
+  return {
+    month: ISO_MONTH_RE.test(monthTrimmed) ? monthTrimmed : undefined,
+    accountId:
+      model.filterAccountId.length > 0 ? model.filterAccountId : undefined,
+    categoryId:
+      !model.filterUncategorized && model.filterCategoryId.length > 0
+        ? model.filterCategoryId
+        : undefined,
+    uncategorized: model.filterUncategorized || undefined,
+    search:
+      model.filterSearch.trim().length > 0
+        ? model.filterSearch.trim()
+        : undefined,
+  };
 }
 
-class UpdateAccountCmd extends Command.Service<UpdateAccountCmd>()(
-  "dent/UpdateAccount",
-  {
-    args: Schema.Struct({
-      id: Schema.String,
-      input: UpdateAccountInput,
-    }),
-    success: Message,
-  },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return ({ id, input }) =>
-        api.updateAccount(id, input).pipe(
-          Effect.match({
-            onSuccess: (account) => Message.UpdatedAccount({ account }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
-}
-
-class LoadTransactions extends Command.Service<LoadTransactions>()(
-  "dent/LoadTransactions",
-  { args: { accountId: Schema.String }, success: Message },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return ({ accountId }) =>
-        api.listTransactions(accountId).pipe(
-          Effect.match({
-            onSuccess: (transactions) =>
-              Message.LoadedTransactions({ accountId, transactions }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
-}
-
-class CreateTransactionCmd extends Command.Service<CreateTransactionCmd>()(
-  "dent/CreateTransaction",
-  {
-    args: Schema.Struct({
-      accountId: Schema.String,
-      input: CreateTransactionInput,
-    }),
-    success: Message,
-  },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const api = yield* ApiClient;
-      return ({ accountId, input }) =>
-        api.createTransaction(accountId, input).pipe(
-          Effect.match({
-            onSuccess: (transaction) =>
-              Message.CreatedTransaction({ transaction }),
-            onFailure: (err) => Message.FailedRequest({ message: err.message }),
-          }),
-        );
-    }),
-  );
-}
-
-export const DentCommandsLive = Layer.mergeAll(
-  LoadAccounts.layer,
-  CreateAccountCmd.layer,
-  UpdateAccountCmd.layer,
-  LoadTransactions.layer,
-  CreateTransactionCmd.layer,
-);
-
-const isAccountType = Schema.is(AccountType);
-
-function parseAccountType(raw: string): AccountType {
-  return isAccountType(raw) ? raw : "checking";
-}
-
-function parseDirection(raw: string): TxDirection {
-  return raw === "inflow" ? "inflow" : "outflow";
+function refreshTransactionsForTab(model: Model) {
+  const filters = buildFilterQuery(model);
+  if (model.activeTab === "transactions") {
+    return [LoadAllTransactions.make(filters)] as const;
+  }
+  if (model.selectedAccountId !== null) {
+    return [LoadTransactions.make({ accountId: model.selectedAccountId })] as const;
+  }
+  return [] as const;
 }
 
 export const DentApp = Html.component({
@@ -223,31 +85,33 @@ export const DentApp = Html.component({
   message: Message,
 }).make({
   init: ($) =>
-    $.set({
-      accounts: [],
-      selectedAccountId: null,
-      transactions: [],
-      loadingAccounts: true,
-      loadingTransactions: false,
-      error: null,
-
-      newAccountName: "",
-      newAccountType: "checking",
-      newAccountBalance: "0.00",
-
-      editingAccountId: null,
-      editAccountName: "",
-      editAccountType: "checking",
-      editAccountBalance: "0.00",
-
-      newTxDate: todayIsoDate(),
-      newTxMerchant: "",
-      newTxDirection: "outflow",
-      newTxAmount: "",
-    }).run(LoadAccounts.make()),
+    $.set(initialModel(todayIsoDate())).run(
+      LoadAccounts.make(),
+      LoadCategories.make({ includeArchived: true }),
+      LoadRules.make(),
+    ),
 
   update: ($, message) =>
     Message.match(message, {
+      SwitchedTab: ({ tab }) => {
+        const next = $.evolve({
+          activeTab: tab,
+          error: null,
+          notice: null,
+          loadingAllTransactions:
+            tab === "transactions" ? true : $.model.loadingAllTransactions,
+        });
+        if (tab === "transactions") {
+          return next.run(LoadAllTransactions.make(buildFilterQuery(next.model)));
+        }
+        if (tab === "accounts" && next.model.selectedAccountId !== null) {
+          return next.run(
+            LoadTransactions.make({ accountId: next.model.selectedAccountId }),
+          );
+        }
+        return next;
+      },
+
       LoadedAccounts: ({ accounts }) => {
         const currentSelected = $.model.selectedAccountId;
         const stillExists =
@@ -279,6 +143,28 @@ export const DentApp = Html.component({
         });
       },
 
+      LoadedAllTransactions: ({ transactions }) =>
+        $.evolve({
+          allTransactions: transactions,
+          loadingAllTransactions: false,
+        }),
+
+      LoadedCategories: ({ categories }) =>
+        $.evolve({
+          categories,
+          loadingCategories: false,
+          newRuleCategoryId: resolveDefaultRuleCategoryId(
+            $.model.newRuleCategoryId,
+            categories,
+          ),
+        }),
+
+      LoadedRules: ({ rules }) =>
+        $.evolve({
+          rules,
+          loadingRules: false,
+        }),
+
       SelectedAccount: ({ accountId }) =>
         $.evolve({
           selectedAccountId: accountId,
@@ -291,10 +177,14 @@ export const DentApp = Html.component({
         $.evolve({
           loadingAccounts: false,
           loadingTransactions: false,
+          loadingAllTransactions: false,
+          loadingCategories: false,
+          loadingRules: false,
           error: errMsg,
         }),
 
       DismissedError: () => $.evolve({ error: null }),
+      DismissedNotice: () => $.evolve({ notice: null }),
 
       UpdatedNewAccountName: ({ value }) =>
         $.evolve({ newAccountName: value, error: null }),
@@ -311,7 +201,8 @@ export const DentApp = Html.component({
         const initialBalanceCents = parseUsdToCents($.model.newAccountBalance);
         if (initialBalanceCents === null) {
           return $.evolve({
-            error: "Initial balance must be a valid USD amount (e.g. 1250.00 or -450.25).",
+            error:
+              "Initial balance must be a valid USD amount (e.g. 1250.00 or -450.25).",
           });
         }
         return $.evolve({ error: null }).run(
@@ -449,13 +340,271 @@ export const DentApp = Html.component({
           error: null,
         });
       },
+
+      ChangedTransactionCategory: ({ transactionId, categoryId }) =>
+        $.evolve({ error: null }).run(
+          RecategorizeTransactionCmd.make({
+            id: transactionId,
+            input: { categoryId },
+          }),
+        ),
+
+      RecategorizedTransaction: ({ transaction }) =>
+        $.evolve({
+          transactions: $.model.transactions.map((t) =>
+            t.id === transaction.id ? transaction : t,
+          ),
+          allTransactions: $.model.allTransactions.map((t) =>
+            t.id === transaction.id ? transaction : t,
+          ),
+          error: null,
+        }),
+
+      UpdatedFilterMonth: ({ value }) => {
+        const next = $.evolve({ filterMonth: value, error: null });
+        const trimmed = value.trim();
+        if (trimmed.length > 0 && !ISO_MONTH_RE.test(trimmed)) {
+          return next;
+        }
+        return next.run(
+          LoadAllTransactions.make(buildFilterQuery(next.model)),
+        );
+      },
+
+      UpdatedFilterAccount: ({ value }) => {
+        const next = $.evolve({ filterAccountId: value, error: null });
+        return next.run(
+          LoadAllTransactions.make(buildFilterQuery(next.model)),
+        );
+      },
+
+      UpdatedFilterCategory: ({ value }) => {
+        const next = $.evolve({
+          filterCategoryId: value,
+          filterUncategorized: value.length > 0 ? false : $.model.filterUncategorized,
+          error: null,
+        });
+        return next.run(
+          LoadAllTransactions.make(buildFilterQuery(next.model)),
+        );
+      },
+
+      ToggledFilterUncategorized: () => {
+        const nextUncategorized = !$.model.filterUncategorized;
+        const next = $.evolve({
+          filterUncategorized: nextUncategorized,
+          filterCategoryId: nextUncategorized ? "" : $.model.filterCategoryId,
+          error: null,
+        });
+        return next.run(
+          LoadAllTransactions.make(buildFilterQuery(next.model)),
+        );
+      },
+
+      UpdatedFilterSearch: ({ value }) => {
+        const next = $.evolve({ filterSearch: value, error: null });
+        return next.run(
+          LoadAllTransactions.make(buildFilterQuery(next.model)),
+        );
+      },
+
+      ClearedTxFilters: () => {
+        const next = $.evolve({
+          filterMonth: "",
+          filterAccountId: "",
+          filterCategoryId: "",
+          filterUncategorized: false,
+          filterSearch: "",
+          error: null,
+        });
+        return next.run(LoadAllTransactions.make({}));
+      },
+
+      UpdatedNewCategoryName: ({ value }) =>
+        $.evolve({ newCategoryName: value, error: null }),
+
+      SubmittedNewCategory: () => {
+        const name = $.model.newCategoryName.trim();
+        if (name.length === 0) {
+          return $.evolve({ error: "Category name cannot be empty." });
+        }
+        return $.evolve({ error: null }).run(CreateCategoryCmd.make({ name }));
+      },
+
+      CreatedCategory: ({ category }) => {
+        const nextCategories = [...$.model.categories, category];
+        return $.evolve({
+          categories: nextCategories,
+          newCategoryName: "",
+          newRuleCategoryId: resolveDefaultRuleCategoryId(
+            $.model.newRuleCategoryId,
+            nextCategories,
+          ),
+          error: null,
+        });
+      },
+
+      ToggledShowArchivedCategories: () =>
+        $.evolve({ showArchivedCategories: !$.model.showArchivedCategories }),
+
+      StartedEditCategory: ({ category }) =>
+        $.evolve({
+          editingCategoryId: category.id,
+          editCategoryName: category.name,
+          error: null,
+        }),
+
+      CancelledEditCategory: () => $.evolve({ editingCategoryId: null }),
+
+      UpdatedEditCategoryName: ({ value }) =>
+        $.evolve({ editCategoryName: value, error: null }),
+
+      SubmittedEditCategory: () => {
+        const id = $.model.editingCategoryId;
+        if (id === null) return $.model;
+        const name = $.model.editCategoryName.trim();
+        if (name.length === 0) {
+          return $.evolve({ error: "Category name cannot be empty." });
+        }
+        return $.evolve({ error: null }).run(
+          UpdateCategoryCmd.make({ id, input: { name } }),
+        );
+      },
+
+      ToggledArchiveCategory: ({ category }) =>
+        $.evolve({ error: null }).run(
+          UpdateCategoryCmd.make({
+            id: category.id,
+            input: { archived: category.archivedAt === null },
+          }),
+        ),
+
+      UpdatedCategory: ({ category }) => {
+        const nextCategories = $.model.categories.map((c) =>
+          c.id === category.id ? category : c,
+        );
+        return $.evolve({
+          categories: nextCategories,
+          editingCategoryId: null,
+          newRuleCategoryId: resolveDefaultRuleCategoryId(
+            $.model.newRuleCategoryId,
+            nextCategories,
+          ),
+          error: null,
+        });
+      },
+
+      UpdatedNewRulePattern: ({ value }) =>
+        $.evolve({ newRulePattern: value, error: null }),
+      UpdatedNewRuleCategoryId: ({ value }) =>
+        $.evolve({ newRuleCategoryId: value, error: null }),
+
+      SubmittedNewRule: () => {
+        const pattern = $.model.newRulePattern.trim();
+        if (pattern.length === 0) {
+          return $.evolve({ error: "Merchant pattern cannot be empty." });
+        }
+        const categoryId = resolveDefaultRuleCategoryId(
+          $.model.newRuleCategoryId,
+          $.model.categories,
+        );
+        if (categoryId.length === 0) {
+          return $.evolve({ error: "Create an active Category first." });
+        }
+        return $.evolve({ error: null }).run(
+          CreateRuleCmd.make({ pattern, categoryId }),
+        );
+      },
+
+      CreatedRule: ({ rule }) =>
+        $.evolve({
+          rules: [...$.model.rules, rule],
+          newRulePattern: "",
+          error: null,
+        }),
+
+      StartedEditRule: ({ rule }) =>
+        $.evolve({
+          editingRuleId: rule.id,
+          editRulePattern: rule.pattern,
+          editRuleCategoryId: rule.categoryId,
+          error: null,
+        }),
+
+      CancelledEditRule: () => $.evolve({ editingRuleId: null }),
+      UpdatedEditRulePattern: ({ value }) =>
+        $.evolve({ editRulePattern: value, error: null }),
+      UpdatedEditRuleCategoryId: ({ value }) =>
+        $.evolve({ editRuleCategoryId: value, error: null }),
+
+      SubmittedEditRule: () => {
+        const id = $.model.editingRuleId;
+        if (id === null) return $.model;
+        const pattern = $.model.editRulePattern.trim();
+        if (pattern.length === 0) {
+          return $.evolve({ error: "Merchant pattern cannot be empty." });
+        }
+        return $.evolve({ error: null }).run(
+          UpdateRuleCmd.make({
+            id,
+            input: {
+              pattern,
+              categoryId: $.model.editRuleCategoryId,
+            },
+          }),
+        );
+      },
+
+      UpdatedRule: ({ rule }) =>
+        $.evolve({
+          rules: $.model.rules.map((r) => (r.id === rule.id ? rule : r)),
+          editingRuleId: null,
+          error: null,
+        }),
+
+      MovedRule: ({ ruleId, direction }) => {
+        const ids = $.model.rules.map((r) => r.id);
+        const idx = ids.indexOf(ruleId);
+        if (idx === -1) return $.model;
+        const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+        if (targetIdx < 0 || targetIdx >= ids.length) return $.model;
+        const nextIds = [...ids];
+        [nextIds[idx], nextIds[targetIdx]] = [
+          nextIds[targetIdx]!,
+          nextIds[idx]!,
+        ];
+        return $.evolve({ error: null }).run(
+          ReorderRulesCmd.make({ ruleIds: nextIds }),
+        );
+      },
+
+      ReorderedRules: ({ rules }) => $.evolve({ rules, error: null }),
+
+      ClickedDeleteRule: ({ ruleId }) =>
+        $.evolve({ error: null }).run(DeleteRuleCmd.make({ id: ruleId })),
+
+      DeletedRule: ({ ruleId }) =>
+        $.evolve({
+          rules: $.model.rules.filter((r) => r.id !== ruleId),
+          error: null,
+        }),
+
+      ClickedApplyRules: () =>
+        $.evolve({ error: null, notice: null }).run(ApplyRulesCmd.make()),
+
+      AppliedRules: ({ updatedCount }) => {
+        const noun = updatedCount === 1 ? "Transaction" : "Transactions";
+        const next = $.evolve({
+          notice: `Applied rules to ${updatedCount} ${noun}.`,
+          error: null,
+        });
+        const refresh = refreshTransactionsForTab(next.model);
+        return refresh.length > 0 ? next.run(...refresh) : next;
+      },
     }),
 
-  view: (h, model) => {
-    const selectedAccount =
-      model.accounts.find((a) => a.id === model.selectedAccountId) ?? null;
-
-    return h.div.class("dent-shell").children(
+  view: (h, model) =>
+    h.div.class("dent-shell").children(
       h.header.class("dent-header").children(
         h.div.class("dent-brand").children(
           h.h1.class("dent-title").children("dent"),
@@ -463,6 +612,26 @@ export const DentApp = Html.component({
             "Self-hosted budgeting & debt payoff",
           ),
         ),
+        h.nav
+          .class("dent-nav")
+          .attrs({ "aria-label": "Primary navigation" })
+          .children(
+            h.button
+              .class("nav-tab", model.activeTab === "accounts" && "active")
+              .attr("type", "button")
+              .on("click", Message.SwitchedTab({ tab: "accounts" }))
+              .children("Accounts"),
+            h.button
+              .class("nav-tab", model.activeTab === "transactions" && "active")
+              .attr("type", "button")
+              .on("click", Message.SwitchedTab({ tab: "transactions" }))
+              .children("Transactions"),
+            h.button
+              .class("nav-tab", model.activeTab === "categories" && "active")
+              .attr("type", "button")
+              .on("click", Message.SwitchedTab({ tab: "categories" }))
+              .children("Categories & Rules"),
+          ),
       ),
 
       model.error !== null
@@ -476,322 +645,23 @@ export const DentApp = Html.component({
           )
         : "",
 
-      h.main.class("dent-grid").children(
-        // Left column: Accounts
-        h.section.class("card accounts-panel").children(
-          h.div.class("panel-head").children(
-            h.h2.children("Accounts"),
-          ),
+      model.notice !== null
+        ? h.div.class("dent-notice").attr("role", "status").children(
+            h.span.children(model.notice),
+            h.button
+              .class("btn btn-ghost")
+              .attr("type", "button")
+              .on("click", Message.DismissedNotice())
+              .children("Dismiss"),
+          )
+        : "",
 
-          model.loadingAccounts
-            ? h.p.class("muted").children("Loading accounts...")
-            : model.accounts.length === 0
-              ? h.p.class("muted").children(
-                  "No accounts yet. Add your first manual Account below.",
-                )
-              : h.ul.class("account-list").children(
-                  ...model.accounts.map((account) => {
-                    const isSelected = account.id === model.selectedAccountId;
-                    const isEditing = account.id === model.editingAccountId;
-
-                    if (isEditing) {
-                      return h.li.class("account-card editing").children(
-                        h.form
-                          .class("stack-form")
-                          .on("submit", Message.SubmittedEditAccount())
-                          .children(
-                            h.div.class("field").children(
-                              h.label
-                                .attr("for", `edit-name-${account.id}`)
-                                .children("Edit account name"),
-                              h.input
-                                .attrs({
-                                  id: `edit-name-${account.id}`,
-                                  type: "text",
-                                })
-                                .value(model.editAccountName)
-                                .on("input", ({ value }) =>
-                                  Message.UpdatedEditAccountName({ value }),
-                                ),
-                            ),
-                            h.div.class("field").children(
-                              h.label
-                                .attr("for", `edit-type-${account.id}`)
-                                .children("Edit account type"),
-                              h.select
-                                .attrs({ id: `edit-type-${account.id}` })
-                                .value(model.editAccountType)
-                                .on("change", ({ value }) =>
-                                  Message.UpdatedEditAccountType({
-                                    value: parseAccountType(value),
-                                  }),
-                                )
-                                .children(
-                                  ...ACCOUNT_TYPE_OPTIONS.map((opt) =>
-                                    h.option
-                                      .attr("value", opt.value)
-                                      .selected(
-                                        opt.value === model.editAccountType,
-                                      )
-                                      .children(opt.label),
-                                  ),
-                                ),
-                            ),
-                            h.div.class("field").children(
-                              h.label
-                                .attr("for", `edit-balance-${account.id}`)
-                                .children("Edit balance ($)"),
-                              h.input
-                                .attrs({
-                                  id: `edit-balance-${account.id}`,
-                                  type: "text",
-                                  inputmode: "decimal",
-                                })
-                                .value(model.editAccountBalance)
-                                .on("input", ({ value }) =>
-                                  Message.UpdatedEditAccountBalance({ value }),
-                                ),
-                            ),
-                            h.div.class("row-actions").children(
-                              h.button
-                                .class("btn btn-primary")
-                                .attr("type", "submit")
-                                .children("Save"),
-                              h.button
-                                .class("btn btn-ghost")
-                                .attr("type", "button")
-                                .on("click", Message.CancelledEditAccount())
-                                .children("Cancel"),
-                            ),
-                          ),
-                      );
-                    }
-
-                    return h.li
-                      .class("account-card", isSelected && "selected")
-                      .children(
-                        h.button
-                          .class("account-select")
-                          .attr("type", "button")
-                          .on("click", () =>
-                            Message.SelectedAccount({ accountId: account.id }),
-                          )
-                          .children(
-                            h.div.class("account-meta").children(
-                              h.span.class("account-name").children(account.name),
-                              h.span
-                                .class("badge")
-                                .children(formatAccountType(account.type)),
-                            ),
-                            h.span
-                              .class(
-                                "amount",
-                                account.balanceCents < 0 ? "negative" : "positive",
-                              )
-                              .children(formatCents(account.balanceCents)),
-                          ),
-                        h.button
-                          .class("btn btn-ghost btn-sm")
-                          .attr("type", "button")
-                          .on("click", () =>
-                            Message.StartedEditAccount({ account }),
-                          )
-                          .children("Edit"),
-                      );
-                  }),
-                ),
-
-          h.form
-            .class("stack-form add-account-form")
-            .on("submit", Message.SubmittedNewAccount())
-            .children(
-              h.h3.children("Add manual Account"),
-              h.div.class("field").children(
-                h.label.attr("for", "new-account-name").children("Account name"),
-                h.input
-                  .attrs({
-                    id: "new-account-name",
-                    type: "text",
-                    placeholder: "e.g. Main Checking",
-                  })
-                  .value(model.newAccountName)
-                  .on("input", ({ value }) =>
-                    Message.UpdatedNewAccountName({ value }),
-                  ),
-              ),
-              h.div.class("field-row").children(
-                h.div.class("field").children(
-                  h.label
-                    .attr("for", "new-account-type")
-                    .children("Account type"),
-                  h.select
-                    .attrs({ id: "new-account-type" })
-                    .value(model.newAccountType)
-                    .on("change", ({ value }) =>
-                      Message.UpdatedNewAccountType({
-                        value: parseAccountType(value),
-                      }),
-                    )
-                    .children(
-                      ...ACCOUNT_TYPE_OPTIONS.map((opt) =>
-                        h.option
-                          .attr("value", opt.value)
-                          .selected(opt.value === model.newAccountType)
-                          .children(opt.label),
-                      ),
-                    ),
-                ),
-                h.div.class("field").children(
-                  h.label
-                    .attr("for", "new-account-balance")
-                    .children("Initial balance ($)"),
-                  h.input
-                    .attrs({
-                      id: "new-account-balance",
-                      type: "text",
-                      inputmode: "decimal",
-                      placeholder: "0.00",
-                    })
-                    .value(model.newAccountBalance)
-                    .on("input", ({ value }) =>
-                      Message.UpdatedNewAccountBalance({ value }),
-                    ),
-                ),
-              ),
-              h.button
-                .class("btn btn-primary")
-                .attr("type", "submit")
-                .children("Add Account"),
-            ),
-        ),
-
-        // Right column: Transactions
-        h.section.class("card transactions-panel").children(
-          selectedAccount === null
-            ? h.div.class("empty-state").children(
-                h.h2.children("Transactions"),
-                h.p.class("muted").children(
-                  "Create or select an Account to view and record Transactions.",
-                ),
-              )
-            : h.div.class("tx-workspace").children(
-                h.div.class("panel-head").children(
-                  h.div.children(
-                    h.h2.children(selectedAccount.name),
-                    h.span
-                      .class("badge")
-                      .children(formatAccountType(selectedAccount.type)),
-                  ),
-                  h.div
-                    .class(
-                      "hero-balance",
-                      selectedAccount.balanceCents < 0
-                        ? "negative"
-                        : "positive",
-                    )
-                    .children(formatCents(selectedAccount.balanceCents)),
-                ),
-
-                h.form
-                  .class("stack-form add-tx-form")
-                  .on("submit", Message.SubmittedNewTransaction())
-                  .children(
-                    h.h3.children("Add Transaction"),
-                    h.div.class("field-row").children(
-                      h.div.class("field").children(
-                        h.label.attr("for", "tx-date").children("Date"),
-                        h.input
-                          .attrs({
-                            id: "tx-date",
-                            type: "date",
-                          })
-                          .value(model.newTxDate)
-                          .on("input", ({ value }) =>
-                            Message.UpdatedNewTxDate({ value }),
-                          ),
-                      ),
-                      h.div.class("field").children(
-                        h.label.attr("for", "tx-direction").children("Direction"),
-                        h.select
-                          .attrs({ id: "tx-direction" })
-                          .value(model.newTxDirection)
-                          .on("change", ({ value }) =>
-                            Message.UpdatedNewTxDirection({
-                              value: parseDirection(value),
-                            }),
-                          )
-                          .children(
-                            h.option
-                              .attr("value", "outflow")
-                              .selected(model.newTxDirection === "outflow")
-                              .children("Outflow (-)"),
-                            h.option
-                              .attr("value", "inflow")
-                              .selected(model.newTxDirection === "inflow")
-                              .children("Inflow (+)"),
-                          ),
-                      ),
-                    ),
-                    h.div.class("field-row").children(
-                      h.div.class("field").children(
-                        h.label.attr("for", "tx-merchant").children("Merchant"),
-                        h.input
-                          .attrs({
-                            id: "tx-merchant",
-                            type: "text",
-                            placeholder: "e.g. Trader Joe's",
-                          })
-                          .value(model.newTxMerchant)
-                          .on("input", ({ value }) =>
-                            Message.UpdatedNewTxMerchant({ value }),
-                          ),
-                      ),
-                      h.div.class("field").children(
-                        h.label.attr("for", "tx-amount").children("Amount ($)"),
-                        h.input
-                          .attrs({
-                            id: "tx-amount",
-                            type: "text",
-                            inputmode: "decimal",
-                            placeholder: "25.00",
-                          })
-                          .value(model.newTxAmount)
-                          .on("input", ({ value }) =>
-                            Message.UpdatedNewTxAmount({ value }),
-                          ),
-                      ),
-                    ),
-                    h.button
-                      .class("btn btn-primary")
-                      .attr("type", "submit")
-                      .children("Add Transaction"),
-                  ),
-
-                model.loadingTransactions
-                  ? h.p.class("muted").children("Loading transactions...")
-                  : model.transactions.length === 0
-                    ? h.p.class("muted").children(
-                        "No transactions recorded for this Account yet.",
-                      )
-                    : h.ul.class("tx-list").children(
-                        ...model.transactions.map((tx) =>
-                          h.li.class("tx-row").children(
-                            h.div.class("tx-info").children(
-                              h.span.class("tx-merchant").children(tx.merchant),
-                              h.span.class("tx-date").children(tx.date),
-                            ),
-                            h.span
-                              .class(
-                                "amount",
-                                tx.amountCents < 0 ? "negative" : "positive",
-                              )
-                              .children(formatCents(tx.amountCents)),
-                          ),
-                        ),
-                      ),
-              ),
-        ),
+      h.main.children(
+        model.activeTab === "accounts"
+          ? renderAccountsView(h, model)
+          : model.activeTab === "transactions"
+            ? renderTransactionsView(h, model)
+            : renderCategoriesRulesView(h, model),
       ),
-    );
-  },
+    ),
 });

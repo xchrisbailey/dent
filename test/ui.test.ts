@@ -77,6 +77,8 @@ function makeInMemoryApiClient(seed?: {
           date: input.date,
           merchant: input.merchant.trim(),
           amountCents: input.amountCents,
+          categoryId: null,
+          categoryUserModified: false,
           createdAt: "2026-12-17T12:10:00.000Z",
         };
         const list = transactionsByAccount[accountId] ?? [];
@@ -84,6 +86,44 @@ function makeInMemoryApiClient(seed?: {
         transactionsByAccount[accountId] = list;
         return { ...tx };
       }),
+    listAllTransactions: () =>
+      Effect.sync(() =>
+        Object.values(transactionsByAccount)
+          .flat()
+          .map((t) => ({ ...t })),
+      ),
+    recategorizeTransaction: (id, input) =>
+      Effect.sync(() => {
+        for (const list of Object.values(transactionsByAccount)) {
+          const idx = list.findIndex((t) => t.id === id);
+          if (idx !== -1) {
+            const updated: Transaction = {
+              ...list[idx]!,
+              categoryId: input.categoryId,
+              categoryUserModified: true,
+            };
+            list[idx] = updated;
+            return { ...updated };
+          }
+        }
+        throw new Error(`Missing transaction ${id}`);
+      }),
+    listCategories: () => Effect.succeed([]),
+    createCategory: (input) =>
+      Effect.sync(() => ({
+        id: `cat-${seq++}`,
+        name: input.name.trim(),
+        archivedAt: null,
+        createdAt: "2026-12-17T12:00:00.000Z",
+        updatedAt: "2026-12-17T12:00:00.000Z",
+      })),
+    updateCategory: (id) => Effect.fail(new Error(`Missing category ${id}`)),
+    listRules: () => Effect.succeed([]),
+    createRule: () => Effect.fail(new Error("Not used")),
+    updateRule: (id) => Effect.fail(new Error(`Missing rule ${id}`)),
+    reorderRules: () => Effect.succeed([]),
+    deleteRule: () => Effect.void,
+    applyRules: () => Effect.succeed({ updatedCount: 0 }),
   };
 }
 
@@ -143,6 +183,8 @@ describe("DentApp UI", () => {
               date: "2026-12-16",
               merchant: "Trader Joe's",
               amountCents: -4550,
+              categoryId: null,
+              categoryUserModified: false,
               createdAt: "2026-12-16T12:00:00.000Z",
             },
           ],

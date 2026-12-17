@@ -32,6 +32,31 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
       `CREATE INDEX IF NOT EXISTS idx_transactions_account_date ON transactions(account_id, date DESC, created_at DESC)`,
     ],
   },
+  {
+    id: 2,
+    name: "002_categories_and_rules",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS categories (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        archived_at TEXT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS categorization_rules (
+        id TEXT PRIMARY KEY,
+        pattern TEXT NOT NULL,
+        category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+        priority INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `ALTER TABLE transactions ADD COLUMN category_id TEXT NULL REFERENCES categories(id)`,
+      `ALTER TABLE transactions ADD COLUMN category_user_modified INTEGER NOT NULL DEFAULT 0`,
+      `CREATE INDEX IF NOT EXISTS idx_transactions_category ON transactions(category_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date DESC, created_at DESC)`,
+    ],
+  },
 ];
 
 export const runMigrations = Effect.gen(function* () {
