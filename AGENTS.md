@@ -1,5 +1,9 @@
 ## Agent skills
 
+### Branching & pull requests
+
+Never commit feature or fix work directly to `main`. Always branch from `main` (e.g., `feat/<issue>-<slug>` or `fix/<issue>-<slug>`), commit implementation and review fixes on the branch, push it, and open a GitHub PR into `main` (linking the originating issue, e.g., `Closes #<n>`).
+
 ### Issue tracker
 
 Issues and specs are tracked in GitHub Issues (`xchrisbailey/dent`) via the `gh` CLI. See `docs/agents/issue-tracker.md`.
