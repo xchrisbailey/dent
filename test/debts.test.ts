@@ -388,5 +388,22 @@ describe("Debts, linked Account sync, Budget Surplus & Payoff Plan API", () => {
       "/api/payoff/plan?windfallCents=-500",
     );
     expect(badWindfall.status).toBe(400);
+
+    // Active Debt with $0 balance (e.g. paid down) does not subtract its minimum from Budget Surplus
+    const zeroBalDebt = await jsonRequest(app, "POST", "/api/debts", {
+      name: "Zero Balance Card",
+      balanceCents: 0,
+      aprBps: 1800,
+      minimumPaymentCents: 20_000,
+      dueDay: 10,
+    });
+    expect(zeroBalDebt.status).toBe(201);
+    const budgetAfterZero = await jsonRequest(
+      app,
+      "GET",
+      "/api/budget/monthly?month=2026-12",
+    );
+    expect(budgetAfterZero.status).toBe(200);
+    expect(budgetAfterZero.data.minimumDebtPaymentsCents).toBe(25_000);
   });
 });

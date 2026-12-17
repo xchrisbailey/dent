@@ -175,6 +175,74 @@ function makeLoadPayoffPlanCmd(model: Model) {
   });
 }
 
+function parseDebtFormFields(fields: {
+  readonly name: string;
+  readonly accountId: string;
+  readonly balance: string;
+  readonly apr: string;
+  readonly minimum: string;
+  readonly dueDay: string;
+}):
+  | {
+      readonly ok: true;
+      readonly value: {
+        readonly name: string;
+        readonly accountId: string | null;
+        readonly balanceCents?: number;
+        readonly aprBps: number;
+        readonly minimumPaymentCents: number;
+        readonly dueDay: number;
+      };
+    }
+  | { readonly ok: false; readonly error: string } {
+  const name = fields.name.trim();
+  if (name.length === 0) {
+    return { ok: false, error: "Debt name cannot be empty." };
+  }
+  const aprBps = parsePercentToBps(fields.apr);
+  if (aprBps === null) {
+    return {
+      ok: false,
+      error: "APR must be a non-negative percentage (e.g. 18.99).",
+    };
+  }
+  const minimumPaymentCents = parseUsdToCents(fields.minimum);
+  if (minimumPaymentCents === null || minimumPaymentCents < 0) {
+    return {
+      ok: false,
+      error: "Minimum monthly payment must be a non-negative USD amount.",
+    };
+  }
+  const dueDay = parseDueDayInput(fields.dueDay);
+  if (dueDay === null) {
+    return { ok: false, error: "Due day must be an integer between 1 and 31." };
+  }
+  const accountId =
+    fields.accountId.trim().length > 0 ? fields.accountId.trim() : null;
+  let balanceCents: number | undefined;
+  if (accountId === null) {
+    const parsedBalance = parseUsdToCents(fields.balance);
+    if (parsedBalance === null || parsedBalance < 0) {
+      return {
+        ok: false,
+        error: "Principal balance must be a non-negative USD amount.",
+      };
+    }
+    balanceCents = parsedBalance;
+  }
+  return {
+    ok: true,
+    value: {
+      name,
+      accountId,
+      ...(balanceCents !== undefined ? { balanceCents } : {}),
+      aprBps,
+      minimumPaymentCents,
+      dueDay,
+    },
+  };
+}
+
 function refreshBudget<E, R, L>(
   step: Component.Step<Model, Message, E, R, L>,
 ) {
@@ -1394,15 +1462,14 @@ export const DentApp = Html.component({
 
       UpdatedPayoffWindfallInput: ({ value }) => {
         const windfallCents = parseWindfallCents(value);
+        if (windfallCents === null) {
+          return $.evolve({
+            payoffWindfallInput: value,
+            error: "Windfall must be a non-negative USD amount (e.g. 500.00).",
+          });
+        }
         const next = $.evolve({ payoffWindfallInput: value, error: null });
-        if (windfallCents === null) return next;
-        return next.run(
-          LoadPayoffPlan.make({
-            strategy: next.model.payoffStrategy,
-            windfallCents,
-            month: activeBudgetMonth(next.model),
-          }),
-        );
+        return next.run(makeLoadPayoffPlanCmd(next.model));
       },
 
       UpdatedNewDebtName: ({ value }) =>
@@ -1419,51 +1486,19 @@ export const DentApp = Html.component({
         $.evolve({ newDebtDueDay: value, error: null }),
 
       SubmittedNewDebt: () => {
-        const name = $.model.newDebtName.trim();
-        if (name.length === 0) {
-          return $.evolve({ error: "Debt name cannot be empty." });
-        }
-        const aprBps = parsePercentToBps($.model.newDebtApr);
-        if (aprBps === null) {
-          return $.evolve({
-            error: "APR must be a non-negative percentage (e.g. 18.99).",
-          });
-        }
-        const minimumPaymentCents = parseUsdToCents($.model.newDebtMinimum);
-        if (minimumPaymentCents === null || minimumPaymentCents < 0) {
-          return $.evolve({
-            error: "Minimum monthly payment must be a non-negative USD amount.",
-          });
-        }
-        const dueDay = parseDueDayInput($.model.newDebtDueDay);
-        if (dueDay === null) {
-          return $.evolve({
-            error: "Due day must be an integer between 1 and 31.",
-          });
-        }
-        const accountId =
-          $.model.newDebtAccountId.trim().length > 0
-            ? $.model.newDebtAccountId.trim()
-            : null;
-        let balanceCents: number | undefined;
-        if (accountId === null) {
-          const parsedBalance = parseUsdToCents($.model.newDebtBalance);
-          if (parsedBalance === null || parsedBalance < 0) {
-            return $.evolve({
-              error: "Principal balance must be a non-negative USD amount.",
-            });
-          }
-          balanceCents = parsedBalance;
+        const parsed = parseDebtFormFields({
+          name: $.model.newDebtName,
+          accountId: $.model.newDebtAccountId,
+          balance: $.model.newDebtBalance,
+          apr: $.model.newDebtApr,
+          minimum: $.model.newDebtMinimum,
+          dueDay: $.model.newDebtDueDay,
+        });
+        if (!parsed.ok) {
+          return $.evolve({ error: parsed.error });
         }
         return $.evolve({ error: null, notice: null }).run(
-          CreateDebtCmd.make({
-            name,
-            accountId,
-            ...(balanceCents !== undefined ? { balanceCents } : {}),
-            aprBps,
-            minimumPaymentCents,
-            dueDay,
-          }),
+          CreateDebtCmd.make(parsed.value),
         );
       },
 
@@ -1491,7 +1526,6 @@ export const DentApp = Html.component({
           editDebtApr: formatBpsForInput(debt.aprBps),
           editDebtMinimum: formatCentsForInput(debt.minimumPaymentCents),
           editDebtDueDay: String(debt.dueDay),
-          editDebtStatus: debt.status,
           error: null,
         }),
 
@@ -1508,60 +1542,25 @@ export const DentApp = Html.component({
         $.evolve({ editDebtMinimum: value, error: null }),
       UpdatedEditDebtDueDay: ({ value }) =>
         $.evolve({ editDebtDueDay: value, error: null }),
-      UpdatedEditDebtStatus: ({ status }) =>
-        $.evolve({ editDebtStatus: status, error: null }),
 
       SubmittedEditDebt: () => {
         const id = $.model.editingDebtId;
         if (id === null) return $.model;
-        const name = $.model.editDebtName.trim();
-        if (name.length === 0) {
-          return $.evolve({ error: "Debt name cannot be empty." });
-        }
-        const aprBps = parsePercentToBps($.model.editDebtApr);
-        if (aprBps === null) {
-          return $.evolve({
-            error: "APR must be a non-negative percentage (e.g. 18.99).",
-          });
-        }
-        const minimumPaymentCents = parseUsdToCents($.model.editDebtMinimum);
-        if (minimumPaymentCents === null || minimumPaymentCents < 0) {
-          return $.evolve({
-            error: "Minimum monthly payment must be a non-negative USD amount.",
-          });
-        }
-        const dueDay = parseDueDayInput($.model.editDebtDueDay);
-        if (dueDay === null) {
-          return $.evolve({
-            error: "Due day must be an integer between 1 and 31.",
-          });
-        }
-        const accountId =
-          $.model.editDebtAccountId.trim().length > 0
-            ? $.model.editDebtAccountId.trim()
-            : null;
-        let balanceCents: number | undefined;
-        if (accountId === null) {
-          const parsedBalance = parseUsdToCents($.model.editDebtBalance);
-          if (parsedBalance === null || parsedBalance < 0) {
-            return $.evolve({
-              error: "Principal balance must be a non-negative USD amount.",
-            });
-          }
-          balanceCents = parsedBalance;
+        const parsed = parseDebtFormFields({
+          name: $.model.editDebtName,
+          accountId: $.model.editDebtAccountId,
+          balance: $.model.editDebtBalance,
+          apr: $.model.editDebtApr,
+          minimum: $.model.editDebtMinimum,
+          dueDay: $.model.editDebtDueDay,
+        });
+        if (!parsed.ok) {
+          return $.evolve({ error: parsed.error });
         }
         return $.evolve({ error: null }).run(
           UpdateDebtCmd.make({
             id,
-            input: {
-              name,
-              accountId,
-              ...(balanceCents !== undefined ? { balanceCents } : {}),
-              aprBps,
-              minimumPaymentCents,
-              dueDay,
-              status: $.model.editDebtStatus,
-            },
+            input: parsed.value,
           }),
         );
       },

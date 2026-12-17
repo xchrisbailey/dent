@@ -1,15 +1,7 @@
 import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
-import type { AccountType } from "../domain/schemas.ts";
-
-export function isLiabilityAccountType(type: AccountType): boolean {
-  return type === "credit_card" || type === "loan";
-}
-
-export function deriveOwedPrincipalCents(accountBalanceCents: number): number {
-  return accountBalanceCents < 0 ? -accountBalanceCents : 0;
-}
+import { deriveOwedPrincipalCents } from "../domain/payoff.ts";
 
 export function hasLinkedDebtWithSql(
   sql: SqlClient.SqlClient,
@@ -36,7 +28,7 @@ export function syncLinkedDebtBalanceWithSql(
   `.pipe(Effect.asVoid);
 }
 
-export function syncLinkedDebtFromAccountSql(
+export function syncLinkedDebtFromAccountWithSql(
   sql: SqlClient.SqlClient,
   accountId: string,
   nowIso: string,

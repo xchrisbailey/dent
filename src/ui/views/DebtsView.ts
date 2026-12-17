@@ -1,5 +1,9 @@
 import type { Html } from "effect/ui/html";
 import { formatBps, formatCents } from "../../domain/money.ts";
+import {
+  deriveOwedPrincipalCents,
+  isLiabilityAccountType,
+} from "../../domain/payoff.ts";
 import type {
   Account,
   Debt,
@@ -8,14 +12,6 @@ import type {
 } from "../../domain/schemas.ts";
 import { Message, type Model } from "../model.ts";
 import { formatAccountType } from "./shared.ts";
-
-function isLiabilityAccount(account: Account): boolean {
-  return account.type === "credit_card" || account.type === "loan";
-}
-
-function derivedAccountDebtCents(account: Account): number {
-  return account.balanceCents < 0 ? -account.balanceCents : 0;
-}
 
 function renderStrategySummaryBox(
   h: Html.H<Message>,
@@ -190,11 +186,14 @@ function renderPayoffHeroCard(
 function renderComparisonCard(h: Html.H<Message>, plan: PayoffPlan) {
   const { comparison } = plan;
   const savedCents = comparison.interestSavedByAvalancheCents;
+  const bothConverged =
+    comparison.avalanche.debtFreeDate !== null &&
+    comparison.snowball.debtFreeDate !== null;
 
   return h.section.class("card").children(
     h.div.class("panel-head").children(
       h.h2.children("Side-by-Side Strategy Comparison"),
-      savedCents > 0
+      bothConverged && savedCents > 0
         ? h.span
             .class("badge badge-active")
             .children(
@@ -229,7 +228,9 @@ function renderAccountLinkSelect(
   excludeDebtId: string | null,
   onChange: (value: string) => Message,
 ) {
-  const liabilities = accounts.filter(isLiabilityAccount);
+  const liabilityAccounts = accounts.filter((a) =>
+    isLiabilityAccountType(a.type),
+  );
   const linkedByOther = new Set(
     debts
       .filter((d) => d.accountId !== null && d.id !== excludeDebtId)
@@ -238,9 +239,9 @@ function renderAccountLinkSelect(
 
   const options = [
     { value: "", label: "Standalone (no linked Account)" },
-    ...liabilities.map((acc) => {
+    ...liabilityAccounts.map((acc) => {
       const taken = linkedByOther.has(acc.id);
-      const owed = formatCents(derivedAccountDebtCents(acc));
+      const owed = formatCents(deriveOwedPrincipalCents(acc.balanceCents));
       return {
         value: acc.id,
         label: `${acc.name} (${formatAccountType(acc.type)} · ${owed} owed)${taken ? " [Linked]" : ""}`,
@@ -308,7 +309,7 @@ function renderDebtRow(
             ? h.p
                 .class("muted")
                 .children(
-                  `Synced from ${linkedAcc.name}: ${formatCents(derivedAccountDebtCents(linkedAcc))}`,
+                  `Synced from ${linkedAcc.name}: ${formatCents(deriveOwedPrincipalCents(linkedAcc.balanceCents))}`,
                 )
             : h.div.class("field").children(
                 h.label
@@ -494,7 +495,7 @@ function renderDebtsListAndFormCard(
           ? h.p
               .class("muted")
               .children(
-                `Balance will sync 1:1 from ${selectedLinked.name}: ${formatCents(derivedAccountDebtCents(selectedLinked))}`,
+                `Balance will sync 1:1 from ${selectedLinked.name}: ${formatCents(deriveOwedPrincipalCents(selectedLinked.balanceCents))}`,
               )
           : h.div.class("field").children(
               h.label
@@ -570,7 +571,7 @@ function renderScheduleCard(h: Html.H<Message>, plan: PayoffPlan) {
   return h.section.class("card").children(
     h.div
       .class("panel-head")
-      .children(h.h2.children("Payoff Order & Schedule Preview")),
+      .children(h.h2.children("Payoff Order & Monthly Plan Preview")),
 
     plan.payoffOrder.length === 0
       ? h.p

@@ -245,7 +245,7 @@ export class BudgetService extends Context.Service<
           }>`
             SELECT COALESCE(SUM(minimum_payment_cents), 0) AS total_minimum_cents
             FROM debts
-            WHERE status = 'active'
+            WHERE status = 'active' AND balance_cents > 0
           `;
           const minimumDebtPaymentsCents = Number(
             debtMinRows[0]?.total_minimum_cents ?? 0,

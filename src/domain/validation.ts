@@ -31,6 +31,33 @@ export function validateCents(
   return Effect.succeed(value);
 }
 
+export function validateNonNegativeInt(
+  value: number,
+  label: string,
+): Effect.Effect<number, ValidationError> {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    return Effect.fail(
+      new ValidationError({
+        message: `${label} must be a non-negative integer`,
+      }),
+    );
+  }
+  return Effect.succeed(value);
+}
+
+export function validateDueDay(
+  value: number,
+): Effect.Effect<number, ValidationError> {
+  if (!Number.isSafeInteger(value) || value < 1 || value > 31) {
+    return Effect.fail(
+      new ValidationError({
+        message: "Due day must be an integer between 1 and 31",
+      }),
+    );
+  }
+  return Effect.succeed(value);
+}
+
 /** Returns true when (year, month, day) represents a valid Gregorian calendar date. */
 export function isValidCalendarDate(
   year: number,

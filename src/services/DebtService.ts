@@ -1,7 +1,11 @@
 import { Clock, Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
-import { calculatePayoffPlan } from "../domain/payoff.ts";
+import {
+  calculatePayoffPlan,
+  deriveOwedPrincipalCents,
+  isLiabilityAccountType,
+} from "../domain/payoff.ts";
 import {
   type AccountNotFoundError,
   type CreateDebtInput,
@@ -16,15 +20,13 @@ import {
 } from "../domain/schemas.ts";
 import {
   validateCents,
+  validateDueDay,
   validateIsoMonth,
   validateNonEmptyText,
+  validateNonNegativeInt,
 } from "../domain/validation.ts";
 import { AccountService } from "./AccountService.ts";
 import { BudgetService } from "./BudgetService.ts";
-import {
-  deriveOwedPrincipalCents,
-  isLiabilityAccountType,
-} from "./debtSync.ts";
 
 interface DebtRow {
   readonly id: string;
@@ -61,31 +63,6 @@ function rowToDebt(row: DebtRow): Debt {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
-}
-
-function validateNonNegativeInt(
-  value: number,
-  label: string,
-): Effect.Effect<number, ValidationError> {
-  if (!Number.isSafeInteger(value) || value < 0) {
-    return Effect.fail(
-      new ValidationError({
-        message: `${label} must be a non-negative integer`,
-      }),
-    );
-  }
-  return Effect.succeed(value);
-}
-
-function validateDueDay(value: number): Effect.Effect<number, ValidationError> {
-  if (!Number.isSafeInteger(value) || value < 1 || value > 31) {
-    return Effect.fail(
-      new ValidationError({
-        message: "Due day must be an integer between 1 and 31",
-      }),
-    );
-  }
-  return Effect.succeed(value);
 }
 
 function normalizeAccountId(

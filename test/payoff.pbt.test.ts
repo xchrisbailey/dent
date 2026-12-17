@@ -166,8 +166,8 @@ describe("calculatePayoffPlan (unit & edge cases)", () => {
     expect(negativeSurplus.warnings.length).toBeGreaterThan(0);
   });
 
-  test("returns debtFreeDate: null and clear warning when minimums + Surplus cannot cover monthly interest", () => {
-    const plan = calculatePayoffPlan({
+  test("returns debtFreeDate: null and clear warning when minimums + Surplus cannot cover monthly interest (single and multi-debt)", () => {
+    const single = calculatePayoffPlan({
       debts: [
         {
           id: "d-stuck",
@@ -182,10 +182,37 @@ describe("calculatePayoffPlan (unit & edge cases)", () => {
       monthlySurplusCents: 0,
     });
 
-    expect(plan.debtFreeDate).toBeNull();
-    expect(plan.monthsToPayoff).toBeNull();
-    expect(plan.warnings.length).toBeGreaterThan(0);
-    expect(plan.warnings.join(" ").toLowerCase()).toContain("interest");
+    expect(single.debtFreeDate).toBeNull();
+    expect(single.monthsToPayoff).toBeNull();
+    expect(single.warnings.length).toBeGreaterThan(0);
+    expect(single.warnings.join(" ").toLowerCase()).toContain("interest");
+
+    // Multi-debt case: small 0% APR debt shrinks while high-APR debt compounds out of reach
+    const multi = calculatePayoffPlan({
+      debts: [
+        {
+          id: "d-small",
+          name: "0% Promo",
+          balanceCents: 700_000,
+          aprBps: 0,
+          minimumPaymentCents: 1_000,
+        },
+        {
+          id: "d-large",
+          name: "Growing Card",
+          balanceCents: 1_000_000,
+          aprBps: 2400,
+          minimumPaymentCents: 10_000,
+        },
+      ],
+      strategy: "avalanche",
+      month: "2026-12",
+      monthlySurplusCents: 0,
+    });
+    expect(multi.debtFreeDate).toBeNull();
+    expect(multi.monthsToPayoff).toBeNull();
+    expect(multi.warnings.join(" ").toLowerCase()).toContain("interest");
+    expect(multi.comparison.interestSavedByAvalancheCents).toBe(0);
   });
 });
 
@@ -200,7 +227,7 @@ describe("calculatePayoffPlan property-based tests (@anomaly/tear/pbt)", () => {
     "Avalanche never pays more total interest than Snowball for the same inputs",
     property(
       gen.array(debtGen, { minLength: 1, maxLength: 5 }),
-      gen.int({ min: 5_000, max: 100_000 }),
+      gen.int({ min: -10_000, max: 100_000 }),
       gen.int({ min: 0, max: 100_000 }),
       (rawDebts, surplusCents, windfallCents, cx) => {
         const debts: PayoffDebtInput[] = rawDebts.map((d, idx) => ({

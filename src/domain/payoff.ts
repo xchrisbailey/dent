@@ -1,5 +1,6 @@
 import { formatCents } from "./money.ts";
 import type {
+  AccountType,
   PayoffComparison,
   PayoffDebtAllocation,
   PayoffMonthEntry,
@@ -10,6 +11,14 @@ import type {
 } from "./schemas.ts";
 
 export const MAX_PAYOFF_MONTHS = 600;
+
+export function isLiabilityAccountType(type: AccountType): boolean {
+  return type === "credit_card" || type === "loan";
+}
+
+export function deriveOwedPrincipalCents(accountBalanceCents: number): number {
+  return accountBalanceCents < 0 ? -accountBalanceCents : 0;
+}
 
 export interface PayoffDebtInput {
   readonly id: string;
@@ -42,6 +51,13 @@ interface MutableDebtState {
   totalInterestCents: number;
   totalPaidCents: number;
   paidOffMonthIndex: number | null;
+}
+
+interface MutableMonthAllocation {
+  readonly startingBalanceCents: number;
+  interestCents: number;
+  minimumPaymentCents: number;
+  extraPaymentCents: number;
 }
 
 /**
@@ -85,6 +101,27 @@ function comparePriority(
     b.aprBps - a.aprBps ||
     a.id.localeCompare(b.id)
   );
+}
+
+function recordPayoffIfZero(
+  debt: MutableDebtState,
+  month: string,
+  monthIndex: number,
+  payoffOrder: PayoffOrderItem[],
+): void {
+  if (debt.balanceCents === 0 && debt.paidOffMonthIndex === null) {
+    debt.paidOffMonthIndex = monthIndex;
+    payoffOrder.push({
+      debtId: debt.id,
+      debtName: debt.name,
+      aprBps: debt.aprBps,
+      startingBalanceCents: debt.startingBalanceCents,
+      paidOffMonth: month,
+      monthsToPayoff: monthIndex,
+      totalInterestCents: debt.totalInterestCents,
+      totalPaidCents: debt.totalPaidCents,
+    });
+  }
 }
 
 function simulateStrategy(
@@ -152,26 +189,27 @@ function simulateStrategy(
       0,
     );
 
-    const startBalById = new Map<string, number>();
-    const interestById = new Map<string, number>();
-    const minPaidById = new Map<string, number>();
-    const extraPaidById = new Map<string, number>();
-
+    const monthAllocations = new Map<string, MutableMonthAllocation>();
     let monthInterestCents = 0;
     let monthMinimumPaymentsCents = 0;
     let monthExtraPaymentCents = 0;
 
     // 1. Accrue monthly interest (APR / 12)
     for (const debt of activeThisMonth) {
-      startBalById.set(debt.id, debt.balanceCents);
-      const interest = calculateMonthlyInterestCents(
-        debt.balanceCents,
+      const startingBalanceCents = debt.balanceCents;
+      const interestCents = calculateMonthlyInterestCents(
+        startingBalanceCents,
         debt.aprBps,
       );
-      debt.balanceCents += interest;
-      debt.totalInterestCents += interest;
-      interestById.set(debt.id, interest);
-      monthInterestCents += interest;
+      debt.balanceCents += interestCents;
+      debt.totalInterestCents += interestCents;
+      monthInterestCents += interestCents;
+      monthAllocations.set(debt.id, {
+        startingBalanceCents,
+        interestCents,
+        minimumPaymentCents: 0,
+        extraPaymentCents: 0,
+      });
     }
 
     // 2. Pay minimum payments first on all remaining active debts
@@ -179,23 +217,9 @@ function simulateStrategy(
       const minPay = Math.min(debt.balanceCents, debt.minimumPaymentCents);
       debt.balanceCents -= minPay;
       debt.totalPaidCents += minPay;
-      minPaidById.set(debt.id, minPay);
-      extraPaidById.set(debt.id, 0);
+      monthAllocations.get(debt.id)!.minimumPaymentCents = minPay;
       monthMinimumPaymentsCents += minPay;
-
-      if (debt.balanceCents === 0 && debt.paidOffMonthIndex === null) {
-        debt.paidOffMonthIndex = monthIndex;
-        payoffOrder.push({
-          debtId: debt.id,
-          debtName: debt.name,
-          aprBps: debt.aprBps,
-          startingBalanceCents: debt.startingBalanceCents,
-          paidOffMonth: month,
-          monthsToPayoff: monthIndex,
-          totalInterestCents: debt.totalInterestCents,
-          totalPaidCents: debt.totalPaidCents,
-        });
-      }
+      recordPayoffIfZero(debt, month, monthIndex, payoffOrder);
     }
 
     // 3. Roll freed minimums + monthly Surplus + optional Month-1 windfall to priority Debts
@@ -216,23 +240,10 @@ function simulateStrategy(
         const extra = Math.min(target.balanceCents, extraPool);
         target.balanceCents -= extra;
         target.totalPaidCents += extra;
-        extraPaidById.set(target.id, (extraPaidById.get(target.id) ?? 0) + extra);
+        monthAllocations.get(target.id)!.extraPaymentCents += extra;
         extraPool -= extra;
         monthExtraPaymentCents += extra;
-
-        if (target.balanceCents === 0 && target.paidOffMonthIndex === null) {
-          target.paidOffMonthIndex = monthIndex;
-          payoffOrder.push({
-            debtId: target.id,
-            debtName: target.name,
-            aprBps: target.aprBps,
-            startingBalanceCents: target.startingBalanceCents,
-            paidOffMonth: month,
-            monthsToPayoff: monthIndex,
-            totalInterestCents: target.totalInterestCents,
-            totalPaidCents: target.totalPaidCents,
-          });
-        }
+        recordPayoffIfZero(target, month, monthIndex, payoffOrder);
       }
     }
 
@@ -248,16 +259,15 @@ function simulateStrategy(
 
     const debtAllocations: PayoffDebtAllocation[] = activeThisMonth.map(
       (debt) => {
-        const minPay = minPaidById.get(debt.id) ?? 0;
-        const extraPay = extraPaidById.get(debt.id) ?? 0;
+        const alloc = monthAllocations.get(debt.id)!;
         return {
           debtId: debt.id,
           debtName: debt.name,
-          startingBalanceCents: startBalById.get(debt.id) ?? 0,
-          interestCents: interestById.get(debt.id) ?? 0,
-          minimumPaymentCents: minPay,
-          extraPaymentCents: extraPay,
-          totalPaymentCents: minPay + extraPay,
+          startingBalanceCents: alloc.startingBalanceCents,
+          interestCents: alloc.interestCents,
+          minimumPaymentCents: alloc.minimumPaymentCents,
+          extraPaymentCents: alloc.extraPaymentCents,
+          totalPaymentCents: alloc.minimumPaymentCents + alloc.extraPaymentCents,
           endingBalanceCents: debt.balanceCents,
           paidOff: debt.balanceCents === 0,
         };
@@ -284,7 +294,8 @@ function simulateStrategy(
 
     const stillRemaining = states.filter((d) => d.balanceCents > 0);
     const allNonDecreasing = stillRemaining.every(
-      (d) => d.balanceCents >= (startBalById.get(d.id) ?? d.balanceCents),
+      (d) =>
+        d.balanceCents >= monthAllocations.get(d.id)!.startingBalanceCents,
     );
     if ((monthIndex > 1 || windfallCents === 0) && allNonDecreasing) {
       warnings.push(
@@ -294,9 +305,15 @@ function simulateStrategy(
     }
 
     if (monthIndex === MAX_PAYOFF_MONTHS) {
-      warnings.push(
-        `Payoff Plan exceeds ${MAX_PAYOFF_MONTHS} months without reaching a zero balance.`,
-      );
+      if (monthEndingBalanceCents >= monthStartingBalanceCents) {
+        warnings.push(
+          "Minimum payments and Surplus are insufficient to cover monthly interest; Debt balance cannot reach $0.",
+        );
+      } else {
+        warnings.push(
+          `Payoff Plan exceeds ${MAX_PAYOFF_MONTHS} months without reaching a zero balance.`,
+        );
+      }
     }
   }
 
@@ -359,10 +376,17 @@ export function calculatePayoffPlan(
     (sum, d) => sum + d.balanceCents,
     0,
   );
-  const totalMinimumPaymentsCents = input.debts
-    .filter((d) => (d.status ?? "active") === "active")
-    .reduce((sum, d) => sum + d.minimumPaymentCents, 0);
+  const totalMinimumPaymentsCents = activeDebts.reduce(
+    (sum, d) => sum + d.minimumPaymentCents,
+    0,
+  );
 
+  const bothConverged =
+    avalancheResult.debtFreeDate !== null &&
+    snowballResult.debtFreeDate !== null;
+  const interestSavedByAvalancheCents = bothConverged
+    ? snowballResult.totalInterestCents - avalancheResult.totalInterestCents
+    : 0;
   const monthsSavedByAvalanche =
     avalancheResult.monthsToPayoff !== null &&
     snowballResult.monthsToPayoff !== null
@@ -372,8 +396,7 @@ export function calculatePayoffPlan(
   const comparison: PayoffComparison = {
     avalanche: toSummary(avalancheResult),
     snowball: toSummary(snowballResult),
-    interestSavedByAvalancheCents:
-      snowballResult.totalInterestCents - avalancheResult.totalInterestCents,
+    interestSavedByAvalancheCents,
     monthsSavedByAvalanche,
   };
 

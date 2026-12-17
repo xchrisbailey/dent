@@ -3,7 +3,11 @@ import { Effect, Layer, type Scope } from "effect";
 import { type Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, TestHtmlHost } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
-import { calculatePayoffPlan } from "../src/domain/payoff.ts";
+import {
+  calculatePayoffPlan,
+  deriveOwedPrincipalCents,
+  isLiabilityAccountType,
+} from "../src/domain/payoff.ts";
 import type {
   Account,
   CreateDebtInput,
@@ -28,10 +32,10 @@ function makeDebtsUiApiClient(seed: {
   const deriveAccountDebtBalance = (accountId: string): number => {
     const acc = accounts.find((a) => a.id === accountId);
     if (!acc) throw new Error("Account not found");
-    if (acc.type !== "credit_card" && acc.type !== "loan") {
+    if (!isLiabilityAccountType(acc.type)) {
       throw new Error("Only liability Accounts can link to a Debt");
     }
-    return acc.balanceCents < 0 ? -acc.balanceCents : 0;
+    return deriveOwedPrincipalCents(acc.balanceCents);
   };
 
   return {
@@ -364,6 +368,15 @@ describe("DentApp Debts & Payoff Plan UI", () => {
           HtmlLocator.role("button", { name: "Mark High Balance Card paid off" }),
         );
         yield* play.expect(Locator.text("Paid off")).toExist();
+
+        // Invalid negative windfall surfaces a clear validation alert
+        yield* play.type(
+          HtmlLocator.label("One-time windfall ($)"),
+          "-50.00",
+        );
+        yield* play
+          .expect(Locator.text("Windfall must be a non-negative USD amount"))
+          .toExist();
       }),
     ));
 });

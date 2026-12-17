@@ -1,6 +1,7 @@
 import { Clock, Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
+import { isLiabilityAccountType } from "../domain/payoff.ts";
 import {
   type Account,
   AccountNotFoundError,
@@ -16,7 +17,6 @@ import {
 } from "../domain/validation.ts";
 import {
   hasLinkedDebtWithSql,
-  isLiabilityAccountType,
   syncLinkedDebtBalanceWithSql,
 } from "./debtSync.ts";
 

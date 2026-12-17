@@ -11,7 +11,6 @@ import {
   CategorizationRule,
   Category,
   Debt,
-  DebtStatus,
   ImportFormat,
   ImportResult,
   MonthlyBudget,
@@ -99,7 +98,6 @@ export const Model = Schema.Struct({
   editDebtApr: Schema.String,
   editDebtMinimum: Schema.String,
   editDebtDueDay: Schema.String,
-  editDebtStatus: DebtStatus,
 
   loadingAccounts: Schema.Boolean,
   loadingTransactions: Schema.Boolean,
@@ -337,7 +335,6 @@ export const Message = UiSchema.TaggedEnum({
   UpdatedEditDebtApr: { value: Schema.String },
   UpdatedEditDebtMinimum: { value: Schema.String },
   UpdatedEditDebtDueDay: { value: Schema.String },
-  UpdatedEditDebtStatus: { status: DebtStatus },
   SubmittedEditDebt: {},
   ToggledDebtStatus: { debt: Debt },
   UpdatedDebt: { debt: Debt },
@@ -434,7 +431,6 @@ export function initialModel(todayIso: string): Model {
     editDebtApr: "",
     editDebtMinimum: "",
     editDebtDueDay: "15",
-    editDebtStatus: "active",
 
     loadingAccounts: true,
     loadingTransactions: false,
