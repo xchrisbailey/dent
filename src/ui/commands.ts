@@ -8,6 +8,7 @@ import {
   RecategorizeTransactionInput,
   ReorderRulesInput,
   TransactionFilters,
+  TransactionKind,
   UpdateAccountInput,
   UpdateCategoryInput,
   UpdateRuleInput,
@@ -156,6 +157,110 @@ export class RecategorizeTransactionCmd extends Command.Service<RecategorizeTran
           Effect.match({
             onSuccess: (transaction) =>
               Message.RecategorizedTransaction({ transaction }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class LoadTransferCandidates extends Command.Service<LoadTransferCandidates>()(
+  "dent/LoadTransferCandidates",
+  { success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return () =>
+        api.listTransferCandidates().pipe(
+          Effect.match({
+            onSuccess: (candidates) =>
+              Message.LoadedTransferCandidates({ candidates }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class LoadSpendingSummary extends Command.Service<LoadSpendingSummary>()(
+  "dent/LoadSpendingSummary",
+  { args: { month: Schema.String }, success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ month }) =>
+        api.getSpendingSummary(month.trim() === "" ? undefined : month).pipe(
+          Effect.match({
+            onSuccess: (summary) => Message.LoadedSummary({ summary }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class ConfirmTransferCmd extends Command.Service<ConfirmTransferCmd>()(
+  "dent/ConfirmTransfer",
+  {
+    args: Schema.Struct({
+      transactionId: Schema.String,
+      counterpartId: Schema.String,
+    }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return (input) =>
+        api.confirmTransfer(input).pipe(
+          Effect.match({
+            onSuccess: (pair) => Message.ConfirmedTransfer(pair),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class UnlinkTransferCmd extends Command.Service<UnlinkTransferCmd>()(
+  "dent/UnlinkTransfer",
+  { args: { transactionId: Schema.String }, success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ transactionId }) =>
+        api.unlinkTransfer(transactionId).pipe(
+          Effect.match({
+            onSuccess: (pair) => Message.UnlinkedTransfer(pair),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class UpdateTransactionKindCmd extends Command.Service<UpdateTransactionKindCmd>()(
+  "dent/UpdateTransactionKind",
+  {
+    args: Schema.Struct({
+      transactionId: Schema.String,
+      kind: TransactionKind,
+    }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ transactionId, kind }) =>
+        api.updateTransactionKind(transactionId, kind).pipe(
+          Effect.match({
+            onSuccess: (transaction) =>
+              Message.UpdatedTransactionKind({ transaction }),
             onFailure: (err) => Message.FailedRequest({ message: err.message }),
           }),
         );
@@ -349,6 +454,11 @@ export const DentCommandsLive = Layer.mergeAll(
   LoadAllTransactions.layer,
   CreateTransactionCmd.layer,
   RecategorizeTransactionCmd.layer,
+  LoadTransferCandidates.layer,
+  LoadSpendingSummary.layer,
+  ConfirmTransferCmd.layer,
+  UnlinkTransferCmd.layer,
+  UpdateTransactionKindCmd.layer,
   LoadCategories.layer,
   CreateCategoryCmd.layer,
   UpdateCategoryCmd.layer,

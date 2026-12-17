@@ -1,11 +1,15 @@
 import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
+import { type Html } from "effect/ui/html";
 import {
   Account,
   AccountType,
   CategorizationRule,
   Category,
+  SpendingSummary,
   Transaction,
+  TransactionKind,
+  TransferCandidate,
 } from "../domain/schemas.ts";
 
 export const NavTab = Schema.Literals(["accounts", "transactions", "categories"]);
@@ -22,6 +26,9 @@ export const Model = Schema.Struct({
   allTransactions: Schema.Array(Transaction),
   categories: Schema.Array(Category),
   rules: Schema.Array(CategorizationRule),
+  transferCandidates: Schema.Array(TransferCandidate),
+  summary: Schema.NullOr(SpendingSummary),
+  summaryMonth: Schema.String,
 
   loadingAccounts: Schema.Boolean,
   loadingTransactions: Schema.Boolean,
@@ -75,6 +82,9 @@ export const Message = UiSchema.TaggedEnum({
   LoadedAllTransactions: { transactions: Schema.Array(Transaction) },
   LoadedCategories: { categories: Schema.Array(Category) },
   LoadedRules: { rules: Schema.Array(CategorizationRule) },
+  LoadedTransferCandidates: { candidates: Schema.Array(TransferCandidate) },
+  LoadedSummary: { summary: SpendingSummary },
+  UpdatedSummaryMonth: { value: Schema.String },
 
   SelectedAccount: { accountId: Schema.String },
   FailedRequest: { message: Schema.String },
@@ -107,6 +117,25 @@ export const Message = UiSchema.TaggedEnum({
     categoryId: Schema.NullOr(Schema.String),
   },
   RecategorizedTransaction: { transaction: Transaction },
+
+  RequestedConfirmTransfer: {
+    transactionId: Schema.String,
+    counterpartId: Schema.String,
+  },
+  ConfirmedTransfer: {
+    transaction: Transaction,
+    counterpart: Transaction,
+  },
+  RequestedUnlinkTransfer: { transactionId: Schema.String },
+  UnlinkedTransfer: {
+    transaction: Transaction,
+    counterpart: Transaction,
+  },
+  RequestedUpdateTransactionKind: {
+    transactionId: Schema.String,
+    kind: TransactionKind,
+  },
+  UpdatedTransactionKind: { transaction: Transaction },
 
   UpdatedFilterMonth: { value: Schema.String },
   UpdatedFilterAccount: { value: Schema.String },
@@ -145,6 +174,8 @@ export const Message = UiSchema.TaggedEnum({
 });
 export type Message = typeof Message.Type;
 
+export type DentView = Html.H<Message>;
+
 export function initialModel(todayIso: string): Model {
   return {
     activeTab: "accounts",
@@ -154,6 +185,9 @@ export function initialModel(todayIso: string): Model {
     allTransactions: [],
     categories: [],
     rules: [],
+    transferCandidates: [],
+    summary: null,
+    summaryMonth: "",
 
     loadingAccounts: true,
     loadingTransactions: false,

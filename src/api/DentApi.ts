@@ -12,21 +12,27 @@ import {
   CategorizationRule,
   Category,
   CategoryNotFoundError,
+  ConfirmTransferInput,
   CreateAccountInput,
   CreateCategoryInput,
   CreateRuleInput,
   CreateTransactionInput,
   DuplicateCategoryError,
   HealthResponse,
+  InvalidTransferError,
   RecategorizeTransactionInput,
   ReorderRulesInput,
   RuleNotFoundError,
+  SpendingSummary,
   Transaction,
   TransactionFilters,
   TransactionNotFoundError,
+  TransferCandidate,
+  TransferPairResult,
   UpdateAccountInput,
   UpdateCategoryInput,
   UpdateRuleInput,
+  UpdateTransactionKindInput,
   ValidationError,
 } from "../domain/schemas.ts";
 
@@ -48,6 +54,9 @@ const ApiTransactionNotFoundError = TransactionNotFoundError.pipe(
 );
 const ApiDuplicateCategoryError = DuplicateCategoryError.pipe(
   HttpApiSchema.status(409),
+);
+const ApiInvalidTransferError = InvalidTransferError.pipe(
+  HttpApiSchema.status(400),
 );
 const ApiValidationError = ValidationError.pipe(HttpApiSchema.status(400));
 
@@ -159,6 +168,13 @@ export const TransactionsGroup = HttpApiGroup.make("transactions")
     }),
   )
   .add(
+    HttpApiEndpoint.get("summary", "/transactions/summary", {
+      query: { month: Schema.optional(Schema.String) },
+      success: SpendingSummary,
+      error: ApiValidationError,
+    }),
+  )
+  .add(
     HttpApiEndpoint.get("listByAccount", "/accounts/:id/transactions", {
       params: { id: Schema.String },
       success: Schema.Array(Transaction),
@@ -184,6 +200,40 @@ export const TransactionsGroup = HttpApiGroup.make("transactions")
         ApiValidationError,
       ],
     }),
+  )
+  .add(
+    HttpApiEndpoint.patch("updateKind", "/transactions/:id/kind", {
+      params: { id: Schema.String },
+      payload: UpdateTransactionKindInput,
+      success: Transaction,
+      error: ApiTransactionNotFoundError,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("unlinkTransfer", "/transactions/:id/unlink-transfer", {
+      params: { id: Schema.String },
+      success: TransferPairResult,
+      error: [ApiTransactionNotFoundError, ApiInvalidTransferError],
+    }),
+  );
+
+export const TransfersGroup = HttpApiGroup.make("transfers")
+  .add(
+    HttpApiEndpoint.get("listCandidates", "/transfers/candidates", {
+      success: Schema.Array(TransferCandidate),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("confirm", "/transfers/confirm", {
+      payload: ConfirmTransferInput,
+      success: TransferPairResult,
+      error: [ApiTransactionNotFoundError, ApiInvalidTransferError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("detect", "/transfers/detect", {
+      success: Schema.Array(TransferCandidate),
+    }),
   );
 
 export const DentApi = HttpApi.make("DentApi")
@@ -193,5 +243,6 @@ export const DentApi = HttpApi.make("DentApi")
     CategoriesGroup,
     RulesGroup,
     TransactionsGroup,
+    TransfersGroup,
   )
   .prefix("/api");

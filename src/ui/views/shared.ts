@@ -5,6 +5,7 @@ import {
   AccountType,
   type Category,
   type Transaction,
+  TransactionKind,
 } from "../../domain/schemas.ts";
 import { Message, type TxDirection } from "../model.ts";
 
@@ -18,16 +19,36 @@ export const ACCOUNT_TYPE_OPTIONS: ReadonlyArray<{
   { value: "loan", label: "Loan" },
 ];
 
+export const TRANSACTION_KIND_OPTIONS: ReadonlyArray<{
+  readonly value: TransactionKind;
+  readonly label: string;
+}> = [
+  { value: "spending", label: "Spending" },
+  { value: "income", label: "Income" },
+  { value: "transfer", label: "Transfer" },
+];
+
 export function formatAccountType(type: AccountType): string {
   return (
     ACCOUNT_TYPE_OPTIONS.find((opt) => opt.value === type)?.label ?? type
   );
 }
 
+export function formatTransactionKind(kind: TransactionKind): string {
+  return (
+    TRANSACTION_KIND_OPTIONS.find((opt) => opt.value === kind)?.label ?? kind
+  );
+}
+
 const isAccountType = Schema.is(AccountType);
+const isTransactionKind = Schema.is(TransactionKind);
 
 export function parseAccountType(raw: string): AccountType {
   return isAccountType(raw) ? raw : "checking";
+}
+
+export function parseTransactionKind(raw: string): TransactionKind {
+  return isTransactionKind(raw) ? raw : "spending";
 }
 
 export function parseDirection(raw: string): TxDirection {
@@ -99,6 +120,29 @@ export function renderCategorySelect(
     );
 }
 
+export function renderKindSelect(h: Html.H<Message>, tx: Transaction) {
+  return h.select
+    .class("tx-kind-select")
+    .attrs({
+      "aria-label": `Kind for ${tx.merchant}`,
+    })
+    .value(tx.kind)
+    .on("change", ({ value }) =>
+      Message.RequestedUpdateTransactionKind({
+        transactionId: tx.id,
+        kind: parseTransactionKind(value),
+      }),
+    )
+    .children(
+      ...TRANSACTION_KIND_OPTIONS.map((opt) =>
+        h.option
+          .attr("value", opt.value)
+          .selected(opt.value === tx.kind)
+          .children(opt.label),
+      ),
+    );
+}
+
 export function renderTransactionRow(
   h: Html.H<Message>,
   tx: Transaction,
@@ -112,6 +156,12 @@ export function renderTransactionRow(
         accountName !== undefined
           ? h.span.class("badge").children(accountName)
           : "",
+        h.span
+          .class("badge", `kind-badge kind-${tx.kind}`)
+          .children(formatTransactionKind(tx.kind)),
+        tx.transferCandidateId !== null && tx.linkedTransferId === null
+          ? h.span.class("badge candidate-badge").children("Candidate")
+          : "",
         tx.categoryUserModified
           ? h.span.class("badge badge-manual").children("Manual")
           : "",
@@ -120,6 +170,18 @@ export function renderTransactionRow(
     ),
     h.div.class("tx-controls").children(
       renderCategorySelect(h, tx, categories),
+      renderKindSelect(h, tx),
+      tx.linkedTransferId !== null
+        ? h.button
+            .class("btn btn-ghost btn-sm")
+            .attr("type", "button")
+            .on("click", () =>
+              Message.RequestedUnlinkTransfer({
+                transactionId: tx.id,
+              }),
+            )
+            .children("Unlink")
+        : "",
       h.span
         .class("amount", tx.amountCents < 0 ? "negative" : "positive")
         .children(formatCents(tx.amountCents)),

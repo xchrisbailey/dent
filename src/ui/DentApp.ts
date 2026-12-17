@@ -1,8 +1,10 @@
+import { type Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { formatCentsForInput, parseUsdToCents } from "../domain/money.ts";
 import { isValidIsoMonth } from "../domain/validation.ts";
 import {
   ApplyRulesCmd,
+  ConfirmTransferCmd,
   CreateAccountCmd,
   CreateCategoryCmd,
   CreateRuleCmd,
@@ -13,18 +15,24 @@ import {
   LoadAllTransactions,
   LoadCategories,
   LoadRules,
+  LoadSpendingSummary,
   LoadTransactions,
+  LoadTransferCandidates,
   RecategorizeTransactionCmd,
   ReorderRulesCmd,
+  UnlinkTransferCmd,
   UpdateAccountCmd,
   UpdateCategoryCmd,
   UpdateRuleCmd,
+  UpdateTransactionKindCmd,
 } from "./commands.ts";
 import { initialModel, Message, Model } from "./model.ts";
 import { renderAccountsView } from "./views/AccountsView.ts";
 import { renderCategoriesRulesView } from "./views/CategoriesRulesView.ts";
 import { resolveDefaultRuleCategoryId } from "./views/shared.ts";
+import { renderSummaryBar } from "./views/SummaryBar.ts";
 import { renderTransactionsView } from "./views/TransactionsView.ts";
+import { renderTransferCandidatesBanner } from "./views/TransferCandidatesBanner.ts";
 
 export { DentCommandsLive };
 
@@ -56,15 +64,35 @@ function buildFilterQuery(model: {
   };
 }
 
+function replaceTransactions(
+  list: ReadonlyArray<Model["transactions"][number]>,
+  updates: ReadonlyArray<Model["transactions"][number]>,
+) {
+  const byId = new Map(updates.map((u) => [u.id, u]));
+  return list.map((tx) => byId.get(tx.id) ?? tx);
+}
+
 function refreshTransactionsForTab(model: Model) {
   const filters = buildFilterQuery(model);
   if (model.activeTab === "transactions") {
     return [LoadAllTransactions.make(filters)] as const;
   }
   if (model.selectedAccountId !== null) {
-    return [LoadTransactions.make({ accountId: model.selectedAccountId })] as const;
+    return [
+      LoadTransactions.make({ accountId: model.selectedAccountId }),
+    ] as const;
   }
   return [] as const;
+}
+
+function refreshAfterTransactionChange<E, R, L>(
+  step: Component.Step<Model, Message, E, R, L>,
+) {
+  const next = step
+    .run(LoadTransferCandidates.make())
+    .run(LoadSpendingSummary.make({ month: step.model.summaryMonth }));
+  const txCmds = refreshTransactionsForTab(next.model);
+  return txCmds.length > 0 ? next.run(...txCmds) : next;
 }
 
 export const DentApp = Html.component({
@@ -77,6 +105,8 @@ export const DentApp = Html.component({
       LoadAccounts.make(),
       LoadCategories.make({ includeArchived: true }),
       LoadRules.make(),
+      LoadTransferCandidates.make(),
+      LoadSpendingSummary.make({ month: "" }),
     ),
 
   update: ($, message) =>
@@ -90,7 +120,9 @@ export const DentApp = Html.component({
             tab === "transactions" ? true : $.model.loadingAllTransactions,
         });
         if (tab === "transactions") {
-          return next.run(LoadAllTransactions.make(buildFilterQuery(next.model)));
+          return next.run(
+            LoadAllTransactions.make(buildFilterQuery(next.model)),
+          );
         }
         if (tab === "accounts" && next.model.selectedAccountId !== null) {
           return next.run(
@@ -152,6 +184,20 @@ export const DentApp = Html.component({
           rules,
           loadingRules: false,
         }),
+
+      LoadedTransferCandidates: ({ candidates }) =>
+        $.evolve({ transferCandidates: candidates }),
+
+      LoadedSummary: ({ summary }) => $.evolve({ summary }),
+
+      UpdatedSummaryMonth: ({ value }) => {
+        const trimmed = value.trim();
+        const next = $.evolve({ summaryMonth: value, error: null });
+        if (trimmed === "" || isValidIsoMonth(trimmed)) {
+          return next.run(LoadSpendingSummary.make({ month: trimmed }));
+        }
+        return next;
+      },
 
       SelectedAccount: ({ accountId }) =>
         $.evolve({
@@ -320,13 +366,15 @@ export const DentApp = Html.component({
                   b.createdAt.localeCompare(a.createdAt),
               )
             : $.model.transactions;
-        return $.evolve({
-          accounts: updatedAccounts,
-          transactions: updatedTransactions,
-          newTxMerchant: "",
-          newTxAmount: "",
-          error: null,
-        });
+        return refreshAfterTransactionChange(
+          $.evolve({
+            accounts: updatedAccounts,
+            transactions: updatedTransactions,
+            newTxMerchant: "",
+            newTxAmount: "",
+            error: null,
+          }),
+        );
       },
 
       ChangedTransactionCategory: ({ transactionId, categoryId }) =>
@@ -339,14 +387,68 @@ export const DentApp = Html.component({
 
       RecategorizedTransaction: ({ transaction }) =>
         $.evolve({
-          transactions: $.model.transactions.map((t) =>
-            t.id === transaction.id ? transaction : t,
-          ),
-          allTransactions: $.model.allTransactions.map((t) =>
-            t.id === transaction.id ? transaction : t,
-          ),
+          transactions: replaceTransactions($.model.transactions, [transaction]),
+          allTransactions: replaceTransactions($.model.allTransactions, [
+            transaction,
+          ]),
           error: null,
         }),
+
+      RequestedConfirmTransfer: ({ transactionId, counterpartId }) =>
+        $.evolve({ error: null }).run(
+          ConfirmTransferCmd.make({ transactionId, counterpartId }),
+        ),
+
+      ConfirmedTransfer: ({ transaction, counterpart }) =>
+        refreshAfterTransactionChange(
+          $.evolve({
+            transactions: replaceTransactions($.model.transactions, [
+              transaction,
+              counterpart,
+            ]),
+            allTransactions: replaceTransactions($.model.allTransactions, [
+              transaction,
+              counterpart,
+            ]),
+            error: null,
+          }),
+        ),
+
+      RequestedUnlinkTransfer: ({ transactionId }) =>
+        $.evolve({ error: null }).run(
+          UnlinkTransferCmd.make({ transactionId }),
+        ),
+
+      UnlinkedTransfer: ({ transaction, counterpart }) =>
+        refreshAfterTransactionChange(
+          $.evolve({
+            transactions: replaceTransactions($.model.transactions, [
+              transaction,
+              counterpart,
+            ]),
+            allTransactions: replaceTransactions($.model.allTransactions, [
+              transaction,
+              counterpart,
+            ]),
+            error: null,
+          }),
+        ),
+
+      RequestedUpdateTransactionKind: ({ transactionId, kind }) =>
+        $.evolve({ error: null }).run(
+          UpdateTransactionKindCmd.make({ transactionId, kind }),
+        ),
+
+      UpdatedTransactionKind: ({ transaction }) =>
+        refreshAfterTransactionChange(
+          $.evolve({
+            transactions: replaceTransactions($.model.transactions, [transaction]),
+            allTransactions: replaceTransactions($.model.allTransactions, [
+              transaction,
+            ]),
+            error: null,
+          }),
+        ),
 
       UpdatedFilterMonth: ({ value }) => {
         const next = $.evolve({ filterMonth: value, error: null });
@@ -606,9 +708,9 @@ export const DentApp = Html.component({
       h.header.class("dent-header").children(
         h.div.class("dent-brand").children(
           h.h1.class("dent-title").children("dent"),
-          h.p.class("dent-subtitle").children(
-            "Self-hosted budgeting & debt payoff",
-          ),
+          h.p
+            .class("dent-subtitle")
+            .children("Self-hosted budgeting & debt payoff"),
         ),
         h.nav
           .class("dent-nav")
@@ -631,6 +733,10 @@ export const DentApp = Html.component({
               .children("Categories & Rules"),
           ),
       ),
+
+      renderSummaryBar(h, model),
+
+      renderTransferCandidatesBanner(h, model),
 
       model.error !== null
         ? h.div.class("dent-alert").attr("role", "alert").children(

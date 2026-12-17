@@ -5,6 +5,7 @@ import { AccountService } from "../services/AccountService.ts";
 import { CategoryService } from "../services/CategoryService.ts";
 import { RuleService } from "../services/RuleService.ts";
 import { TransactionService } from "../services/TransactionService.ts";
+import { TransferService } from "../services/TransferService.ts";
 import { DentApi } from "./DentApi.ts";
 
 const orDieOnSqlError = <A, E, R>(
@@ -142,6 +143,14 @@ export const TransactionsHandlersLive = HttpApiBuilder.group(
           return yield* orDieOnSqlError(transactions.listAll(query));
         }),
       )
+      .handle("summary", ({ query }) =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(
+            transfers.getSpendingSummary(query.month),
+          );
+        }),
+      )
       .handle("listByAccount", ({ params }) =>
         Effect.gen(function* () {
           const transactions = yield* TransactionService;
@@ -162,6 +171,50 @@ export const TransactionsHandlersLive = HttpApiBuilder.group(
           return yield* orDieOnSqlError(
             transactions.recategorize(params.id, payload.categoryId),
           );
+        }),
+      )
+      .handle("updateKind", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(
+            transfers.updateKind(params.id, payload.kind),
+          );
+        }),
+      )
+      .handle("unlinkTransfer", ({ params }) =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(transfers.unlinkTransfer(params.id));
+        }),
+      ),
+);
+
+export const TransfersHandlersLive = HttpApiBuilder.group(
+  DentApi,
+  "transfers",
+  (handlers) =>
+    handlers
+      .handle("listCandidates", () =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(transfers.listCandidates());
+        }),
+      )
+      .handle("confirm", ({ payload }) =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(
+            transfers.confirmTransfer(
+              payload.transactionId,
+              payload.counterpartId,
+            ),
+          );
+        }),
+      )
+      .handle("detect", () =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(transfers.detectCandidates());
         }),
       ),
 );

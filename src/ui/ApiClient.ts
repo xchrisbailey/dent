@@ -4,14 +4,19 @@ import type {
   ApplyRulesResult,
   CategorizationRule,
   Category,
+  ConfirmTransferInput,
   CreateAccountInput,
   CreateCategoryInput,
   CreateRuleInput,
   CreateTransactionInput,
   RecategorizeTransactionInput,
   ReorderRulesInput,
+  SpendingSummary,
   Transaction,
   TransactionFilters,
+  TransactionKind,
+  TransferCandidate,
+  TransferPairResult,
   UpdateAccountInput,
   UpdateCategoryInput,
   UpdateRuleInput,
@@ -66,6 +71,23 @@ export interface ApiClientShape {
   ) => Effect.Effect<ReadonlyArray<CategorizationRule>, Error>;
   readonly deleteRule: (id: string) => Effect.Effect<void, Error>;
   readonly applyRules: () => Effect.Effect<ApplyRulesResult, Error>;
+  readonly listTransferCandidates: () => Effect.Effect<
+    ReadonlyArray<TransferCandidate>,
+    Error
+  >;
+  readonly confirmTransfer: (
+    input: ConfirmTransferInput,
+  ) => Effect.Effect<TransferPairResult, Error>;
+  readonly unlinkTransfer: (
+    transactionId: string,
+  ) => Effect.Effect<TransferPairResult, Error>;
+  readonly updateTransactionKind: (
+    transactionId: string,
+    kind: TransactionKind,
+  ) => Effect.Effect<Transaction, Error>;
+  readonly getSpendingSummary: (
+    month?: string,
+  ) => Effect.Effect<SpendingSummary, Error>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -200,5 +222,32 @@ export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
       requestJson<ApplyRulesResult>("/api/rules/apply", {
         method: "POST",
       }),
+    listTransferCandidates: () =>
+      requestJson<ReadonlyArray<TransferCandidate>>("/api/transfers/candidates"),
+    confirmTransfer: (input) =>
+      requestJson<TransferPairResult>("/api/transfers/confirm", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    unlinkTransfer: (transactionId) =>
+      requestJson<TransferPairResult>(
+        `/api/transactions/${encodeURIComponent(transactionId)}/unlink-transfer`,
+        { method: "POST" },
+      ),
+    updateTransactionKind: (transactionId, kind) =>
+      requestJson<Transaction>(
+        `/api/transactions/${encodeURIComponent(transactionId)}/kind`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ kind }),
+        },
+      ),
+    getSpendingSummary: (month) => {
+      const qs =
+        month && month.trim().length > 0
+          ? `?month=${encodeURIComponent(month.trim())}`
+          : "";
+      return requestJson<SpendingSummary>(`/api/transactions/summary${qs}`);
+    },
   });
 }

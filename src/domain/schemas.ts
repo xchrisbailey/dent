@@ -42,6 +42,13 @@ export const UpdateAccountInput = Schema.Struct({
 });
 export type UpdateAccountInput = typeof UpdateAccountInput.Type;
 
+export const TransactionKind = Schema.Literals([
+  "spending",
+  "income",
+  "transfer",
+]);
+export type TransactionKind = typeof TransactionKind.Type;
+
 export const Transaction = Schema.Struct({
   id: Schema.String,
   accountId: Schema.String,
@@ -50,6 +57,10 @@ export const Transaction = Schema.Struct({
   amountCents: Cents,
   categoryId: Schema.NullOr(Schema.String),
   categoryUserModified: Schema.Boolean,
+  kind: TransactionKind,
+  kindUserModified: Schema.Boolean,
+  linkedTransferId: Schema.NullOr(Schema.String),
+  transferCandidateId: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
 });
 export type Transaction = typeof Transaction.Type;
@@ -75,6 +86,34 @@ export const TransactionFilters = Schema.Struct({
   search: Schema.optional(Schema.String),
 });
 export type TransactionFilters = typeof TransactionFilters.Type;
+
+export const UpdateTransactionKindInput = Schema.Struct({
+  kind: TransactionKind,
+});
+export type UpdateTransactionKindInput = typeof UpdateTransactionKindInput.Type;
+
+export const ConfirmTransferInput = Schema.Struct({
+  transactionId: Schema.String,
+  counterpartId: Schema.String,
+});
+export type ConfirmTransferInput = typeof ConfirmTransferInput.Type;
+
+export const TransferCandidate = Schema.Struct({
+  transaction: Transaction,
+  counterpart: Transaction,
+});
+export type TransferCandidate = typeof TransferCandidate.Type;
+
+export const TransferPairResult = TransferCandidate;
+export type TransferPairResult = TransferCandidate;
+
+export const SpendingSummary = Schema.Struct({
+  month: Schema.NullOr(Schema.String),
+  spendingCents: Cents,
+  incomeCents: Cents,
+  transferCount: Schema.Int,
+});
+export type SpendingSummary = typeof SpendingSummary.Type;
 
 export const Category = Schema.Struct({
   id: Schema.String,
@@ -156,6 +195,11 @@ export class TransactionNotFoundError extends Schema.TaggedError<TransactionNotF
 export class DuplicateCategoryError extends Schema.TaggedError<DuplicateCategoryError>()(
   "DuplicateCategoryError",
   { name: Schema.String },
+) {}
+
+export class InvalidTransferError extends Schema.TaggedError<InvalidTransferError>()(
+  "InvalidTransferError",
+  { message: Schema.String },
 ) {}
 
 export class ValidationError extends Schema.TaggedError<ValidationError>()(

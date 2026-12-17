@@ -5,6 +5,7 @@ import { AccountService } from "../services/AccountService.ts";
 import { CategoryService } from "../services/CategoryService.ts";
 import { RuleService } from "../services/RuleService.ts";
 import { TransactionService } from "../services/TransactionService.ts";
+import { TransferService } from "../services/TransferService.ts";
 import { DentApi } from "./DentApi.ts";
 import {
   AccountsHandlersLive,
@@ -12,6 +13,7 @@ import {
   RulesHandlersLive,
   SystemHandlersLive,
   TransactionsHandlersLive,
+  TransfersHandlersLive,
 } from "./handlers.ts";
 
 export function makeApiLayer() {
@@ -20,13 +22,18 @@ export function makeApiLayer() {
   const TransactionLive = TransactionService.layer.pipe(
     Layer.provideMerge(RuleLive),
   );
-  const ServicesLive = Layer.mergeAll(AccountService.layer, TransactionLive);
+  const ServicesLive = Layer.mergeAll(
+    AccountService.layer,
+    TransactionLive,
+    TransferService.layer,
+  );
   const HandlersLive = Layer.mergeAll(
     SystemHandlersLive,
     AccountsHandlersLive,
     CategoriesHandlersLive,
     RulesHandlersLive,
     TransactionsHandlersLive,
+    TransfersHandlersLive,
   );
 
   return HttpApiBuilder.layer(DentApi).pipe(

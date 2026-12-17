@@ -18,30 +18,8 @@ import {
 } from "../domain/validation.ts";
 import { CategoryService } from "./CategoryService.ts";
 import { RuleService } from "./RuleService.ts";
-
-interface TransactionRow {
-  readonly id: string;
-  readonly account_id: string;
-  readonly date: string;
-  readonly merchant: string;
-  readonly amount_cents: number;
-  readonly category_id: string | null;
-  readonly category_user_modified: number;
-  readonly created_at: string;
-}
-
-function rowToTransaction(row: TransactionRow): Transaction {
-  return {
-    id: row.id,
-    accountId: row.account_id,
-    date: row.date,
-    merchant: row.merchant,
-    amountCents: row.amount_cents,
-    categoryId: row.category_id,
-    categoryUserModified: row.category_user_modified === 1,
-    createdAt: row.created_at,
-  };
-}
+import { rowToTransaction, type TransactionRow } from "./transactionRow.ts";
+import { detectCandidatesWithSql } from "./TransferService.ts";
 
 export class TransactionService extends Context.Service<
   TransactionService,
@@ -96,7 +74,7 @@ export class TransactionService extends Context.Service<
         Effect.gen(function* () {
           yield* ensureAccountExists(accountId);
           const rows = yield* sql<TransactionRow>`
-            SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, created_at
+            SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
             FROM transactions
             WHERE account_id = ${accountId}
             ORDER BY date DESC, created_at DESC, rowid DESC
@@ -123,7 +101,7 @@ export class TransactionService extends Context.Service<
             rawSearch && rawSearch.length > 0 ? rawSearch : null;
 
           const rows = yield* sql<TransactionRow>`
-            SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, created_at
+            SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
             FROM transactions
             WHERE (${monthFilter} IS NULL OR substr(date, 1, 7) = ${monthFilter})
               AND (${accountFilter} IS NULL OR account_id = ${accountFilter})
@@ -157,7 +135,7 @@ export class TransactionService extends Context.Service<
               SET category_id = ${categoryId},
                   category_user_modified = 1
               WHERE id = ${transactionId}
-              RETURNING id, account_id, date, merchant, amount_cents, category_id, category_user_modified, created_at
+              RETURNING id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
             `;
             return rowToTransaction(rows[0]!);
           }),
@@ -182,9 +160,9 @@ export class TransactionService extends Context.Service<
               yield* ensureAccountExists(accountId);
               const matchedCategoryId = yield* rules.matchCategoryId(merchant);
               const rows = yield* sql<TransactionRow>`
-                INSERT INTO transactions (id, account_id, date, merchant, amount_cents, category_id, category_user_modified, created_at)
-                VALUES (${id}, ${accountId}, ${date}, ${merchant}, ${amountCents}, ${matchedCategoryId}, 0, ${nowIso})
-                RETURNING id, account_id, date, merchant, amount_cents, category_id, category_user_modified, created_at
+                INSERT INTO transactions (id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, created_at)
+                VALUES (${id}, ${accountId}, ${date}, ${merchant}, ${amountCents}, ${matchedCategoryId}, 0, 'spending', 0, ${nowIso})
+                RETURNING id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
               `;
               yield* sql`
                 UPDATE accounts
@@ -192,7 +170,13 @@ export class TransactionService extends Context.Service<
                     updated_at = ${nowIso}
                 WHERE id = ${accountId}
               `;
-              return rowToTransaction(rows[0]!);
+              yield* detectCandidatesWithSql(sql);
+              const refreshedRows = yield* sql<TransactionRow>`
+                SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at
+                FROM transactions
+                WHERE id = ${id}
+              `;
+              return rowToTransaction(refreshedRows[0] ?? rows[0]!);
             }),
           );
         });

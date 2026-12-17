@@ -61,6 +61,12 @@ function makeInMemoryApiClient(seed?: {
       Effect.sync(() =>
         (transactionsByAccount[accountId] ?? []).map((t) => ({ ...t })),
       ),
+    listAllTransactions: () =>
+      Effect.sync(() =>
+        Object.values(transactionsByAccount)
+          .flat()
+          .map((t) => ({ ...t })),
+      ),
     createTransaction: (accountId: string, input: CreateTransactionInput) =>
       Effect.sync(() => {
         const idx = accounts.findIndex((a) => a.id === accountId);
@@ -79,6 +85,10 @@ function makeInMemoryApiClient(seed?: {
           amountCents: input.amountCents,
           categoryId: null,
           categoryUserModified: false,
+          kind: "spending",
+          kindUserModified: false,
+          linkedTransferId: null,
+          transferCandidateId: null,
           createdAt: "2026-12-17T12:10:00.000Z",
         };
         const list = transactionsByAccount[accountId] ?? [];
@@ -86,12 +96,6 @@ function makeInMemoryApiClient(seed?: {
         transactionsByAccount[accountId] = list;
         return { ...tx };
       }),
-    listAllTransactions: () =>
-      Effect.sync(() =>
-        Object.values(transactionsByAccount)
-          .flat()
-          .map((t) => ({ ...t })),
-      ),
     recategorizeTransaction: (id, input) =>
       Effect.sync(() => {
         for (const list of Object.values(transactionsByAccount)) {
@@ -124,6 +128,29 @@ function makeInMemoryApiClient(seed?: {
     reorderRules: () => Effect.succeed([]),
     deleteRule: () => Effect.void,
     applyRules: () => Effect.succeed({ updatedCount: 0 }),
+    listTransferCandidates: () => Effect.succeed([]),
+    confirmTransfer: () => Effect.fail(new Error("Not implemented in seed")),
+    unlinkTransfer: () => Effect.fail(new Error("Not implemented in seed")),
+    updateTransactionKind: () =>
+      Effect.fail(new Error("Not implemented in seed")),
+    getSpendingSummary: () =>
+      Effect.sync(() => {
+        const all = Object.values(transactionsByAccount).flat();
+        let spendingRaw = 0;
+        let incomeCents = 0;
+        let transferCount = 0;
+        for (const t of all) {
+          if (t.kind === "spending") spendingRaw += t.amountCents;
+          else if (t.kind === "income") incomeCents += t.amountCents;
+          else if (t.kind === "transfer") transferCount += 1;
+        }
+        return {
+          month: null,
+          spendingCents: spendingRaw === 0 ? 0 : -spendingRaw,
+          incomeCents,
+          transferCount,
+        };
+      }),
   };
 }
 
@@ -185,6 +212,10 @@ describe("DentApp UI", () => {
               amountCents: -4550,
               categoryId: null,
               categoryUserModified: false,
+              kind: "spending",
+              kindUserModified: false,
+              linkedTransferId: null,
+              transferCandidateId: null,
               createdAt: "2026-12-16T12:00:00.000Z",
             },
           ],

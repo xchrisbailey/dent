@@ -125,6 +125,10 @@ function makeInMemoryApiClient(seed?: {
           amountCents: input.amountCents,
           categoryId: matchCategory(input.merchant.trim()),
           categoryUserModified: false,
+          kind: "spending",
+          kindUserModified: false,
+          linkedTransferId: null,
+          transferCandidateId: null,
           createdAt: "2026-12-17T12:10:00.000Z",
         };
         transactions.push(tx);
@@ -251,6 +255,17 @@ function makeInMemoryApiClient(seed?: {
         }
         return { updatedCount };
       }),
+    listTransferCandidates: () => Effect.succeed([]),
+    confirmTransfer: () => Effect.fail(new Error("Not used")),
+    unlinkTransfer: () => Effect.fail(new Error("Not used")),
+    updateTransactionKind: () => Effect.fail(new Error("Not used")),
+    getSpendingSummary: () =>
+      Effect.succeed({
+        month: null,
+        spendingCents: 0,
+        incomeCents: 0,
+        transferCount: 0,
+      }),
   };
 }
 
@@ -334,6 +349,10 @@ const seedFixture = () => ({
       amountCents: -8520,
       categoryId: null,
       categoryUserModified: false,
+      kind: "spending" as const,
+      kindUserModified: false,
+      linkedTransferId: null,
+      transferCandidateId: null,
       createdAt: "2026-11-28T12:00:00.000Z",
     },
     {
@@ -344,6 +363,10 @@ const seedFixture = () => ({
       amountCents: -650,
       categoryId: "cat-dining",
       categoryUserModified: false,
+      kind: "spending" as const,
+      kindUserModified: false,
+      linkedTransferId: null,
+      transferCandidateId: null,
       createdAt: "2026-12-05T12:00:00.000Z",
     },
     {
@@ -354,6 +377,10 @@ const seedFixture = () => ({
       amountCents: -4200,
       categoryId: "cat-groceries",
       categoryUserModified: false,
+      kind: "spending" as const,
+      kindUserModified: false,
+      linkedTransferId: null,
+      transferCandidateId: null,
       createdAt: "2026-12-12T12:00:00.000Z",
     },
   ],
