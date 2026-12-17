@@ -17,6 +17,7 @@ import type {
 } from "../src/domain/schemas.ts";
 import { ApiClient, type ApiClientShape } from "../src/ui/ApiClient.ts";
 import { DentApp, DentCommandsLive } from "../src/ui/DentApp.ts";
+import { makeDefaultBudgetApiStub } from "./helpers/budgetApiStub.ts";
 
 function makeImportUiApiClient(): ApiClientShape {
   const accounts: Account[] = [
@@ -170,6 +171,7 @@ function makeImportUiApiClient(): ApiClientShape {
       Effect.sync(() =>
         importBatch(accountId, "ofx", parseOfxTransactions(input.content)),
       ),
+    ...makeDefaultBudgetApiStub(),
   };
 }
 

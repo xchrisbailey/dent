@@ -104,6 +104,35 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
     ],
   },
   {
+    id: 5,
+    name: "005_budgets_and_overrides",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS budget_templates (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        expected_income_cents INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS budget_template_categories (
+        category_id TEXT PRIMARY KEY REFERENCES categories(id) ON DELETE CASCADE,
+        limit_cents INTEGER NOT NULL DEFAULT 0,
+        is_buffer INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS budget_month_overrides (
+        month TEXT PRIMARY KEY,
+        expected_income_cents INTEGER NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS budget_month_category_overrides (
+        month TEXT NOT NULL,
+        category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+        limit_cents INTEGER NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (month, category_id)
+      )`,
+    ],
+  },
+  {
     id: 6,
     name: "006_transaction_import_dedup",
     statements: [

@@ -12,6 +12,7 @@ import {
   WebAuthnVerifier,
 } from "../services/AuthService.ts";
 import { BackupService } from "../services/BackupService.ts";
+import { BudgetService } from "../services/BudgetService.ts";
 import { CategoryService } from "../services/CategoryService.ts";
 import { ImportService } from "../services/ImportService.ts";
 import { RuleService } from "../services/RuleService.ts";
@@ -27,6 +28,7 @@ import {
   AccountsHandlersLive,
   AuthHandlersLive,
   BackupsHandlersLive,
+  BudgetsHandlersLive,
   CategoriesHandlersLive,
   ImportsHandlersLive,
   RulesHandlersLive,
@@ -123,6 +125,7 @@ export function makeApiLayer(options?: ApiLayerOptions) {
 
   const CategoryLive = CategoryService.layer;
   const RuleLive = RuleService.layer.pipe(Layer.provideMerge(CategoryLive));
+  const BudgetLive = BudgetService.layer.pipe(Layer.provideMerge(CategoryLive));
   const TransactionLive = TransactionService.layer.pipe(
     Layer.provideMerge(RuleLive),
   );
@@ -134,6 +137,7 @@ export function makeApiLayer(options?: ApiLayerOptions) {
     TransactionLive,
     ImportLive,
     TransferService.layer,
+    BudgetLive,
     SettingsLive,
     AuthLive,
     BackupLive,
@@ -149,6 +153,7 @@ export function makeApiLayer(options?: ApiLayerOptions) {
     SettingsHandlersLive,
     BackupsHandlersLive,
     ImportsHandlersLive,
+    BudgetsHandlersLive,
   );
 
   const ApiRoutesLive = HttpApiBuilder.layer(DentApi).pipe(

@@ -5,6 +5,7 @@ import { formatCentsForInput, parseUsdToCents } from "../domain/money.ts";
 import type {
   AuthStatus,
   BackupStatus,
+  BudgetTemplate,
   CsvColumnMapping,
   ImportFormat,
 } from "../domain/schemas.ts";
@@ -24,7 +25,9 @@ import {
   LoadAllTransactions,
   LoadAuthStatus,
   LoadBackupStatus,
+  LoadBudgetTemplate,
   LoadCategories,
+  LoadMonthlyBudget,
   LoadRules,
   LoadSpendingSummary,
   LoadTransactions,
@@ -39,11 +42,14 @@ import {
   TogglePasskeyAuthCmd,
   UnlinkTransferCmd,
   UpdateAccountCmd,
+  UpdateBudgetMonthOverrideCmd,
+  UpdateBudgetTemplateCmd,
   UpdateCategoryCmd,
   UpdateRuleCmd,
   UpdateTransactionKindCmd,
 } from "./commands.ts";
 import {
+  type BudgetTemplateDraftCategory,
   emptyImportState,
   initialModel,
   isLoginRequired,
@@ -52,6 +58,7 @@ import {
   resolveImportAccountId,
 } from "./model.ts";
 import { renderAccountsView } from "./views/AccountsView.ts";
+import { renderBudgetView } from "./views/BudgetView.ts";
 import { renderCategoriesRulesView } from "./views/CategoriesRulesView.ts";
 import { renderImportView } from "./views/ImportView.ts";
 import { renderLoginView, renderSettingsView } from "./views/SettingsView.ts";
@@ -111,12 +118,46 @@ function refreshTransactionsForTab(model: Model) {
   return [] as const;
 }
 
+function templateToDrafts(
+  template: BudgetTemplate,
+): ReadonlyArray<BudgetTemplateDraftCategory> {
+  return template.categories.map((cat) => ({
+    categoryId: cat.categoryId,
+    categoryName: cat.categoryName,
+    archivedAt: cat.archivedAt,
+    limitInput: formatCentsForInput(cat.limitCents),
+    isBuffer: cat.isBuffer,
+  }));
+}
+
+function applyBudgetTemplate(template: BudgetTemplate) {
+  return {
+    budgetTemplate: template,
+    templateIncomeInput: formatCentsForInput(template.expectedIncomeCents),
+    templateCategoryDrafts: templateToDrafts(template),
+  };
+}
+
+function activeBudgetMonth(model: Model): string {
+  return model.monthlyBudget?.month ?? model.budgetMonth;
+}
+
+function refreshBudget<E, R, L>(
+  step: Component.Step<Model, Message, E, R, L>,
+) {
+  return step.run(
+    LoadBudgetTemplate.make(),
+    LoadMonthlyBudget.make({ month: activeBudgetMonth(step.model) }),
+  );
+}
+
 function refreshAfterTransactionChange<E, R, L>(
   step: Component.Step<Model, Message, E, R, L>,
 ) {
   const next = step
     .run(LoadTransferCandidates.make())
-    .run(LoadSpendingSummary.make({ month: step.model.summaryMonth }));
+    .run(LoadSpendingSummary.make({ month: step.model.summaryMonth }))
+    .run(LoadMonthlyBudget.make({ month: activeBudgetMonth(step.model) }));
   const txCmds = refreshTransactionsForTab(next.model);
   return txCmds.length > 0 ? next.run(...txCmds) : next;
 }
@@ -209,6 +250,7 @@ export const DentApp = Html.component({
           loadingAccounts: !locked,
           loadingCategories: !locked,
           loadingRules: !locked,
+          loadingBudget: !locked,
         });
         return locked
           ? next
@@ -218,6 +260,8 @@ export const DentApp = Html.component({
               LoadRules.make(),
               LoadTransferCandidates.make(),
               LoadSpendingSummary.make({ month: next.model.summaryMonth }),
+              LoadBudgetTemplate.make(),
+              LoadMonthlyBudget.make({ month: next.model.budgetMonth }),
             );
       },
 
@@ -234,6 +278,9 @@ export const DentApp = Html.component({
         });
         if (tab === "settings") {
           return next.run(LoadBackupStatus.make());
+        }
+        if (tab === "budget") {
+          return refreshBudget(next);
         }
         if (tab === "transactions") {
           return next.run(
@@ -304,6 +351,7 @@ export const DentApp = Html.component({
           loadingAccounts: true,
           loadingCategories: true,
           loadingRules: true,
+          loadingBudget: true,
           error: null,
         }).run(
           LoadAccounts.make(),
@@ -311,6 +359,8 @@ export const DentApp = Html.component({
           LoadRules.make(),
           LoadTransferCandidates.make(),
           LoadSpendingSummary.make({ month: $.model.summaryMonth }),
+          LoadBudgetTemplate.make(),
+          LoadMonthlyBudget.make({ month: $.model.budgetMonth }),
         ),
 
       ClickedLogout: () =>
@@ -330,6 +380,9 @@ export const DentApp = Html.component({
           rules: [],
           transferCandidates: [],
           summary: null,
+          budgetTemplate: null,
+          monthlyBudget: null,
+          templateCategoryDrafts: [],
           selectedAccountId: null,
           backupStatus: null,
           busyPasskey: false,
@@ -451,6 +504,7 @@ export const DentApp = Html.component({
           loadingAllTransactions: false,
           loadingCategories: false,
           loadingRules: false,
+          loadingBudget: false,
           busyPasskey: false,
           busyBackup: false,
           importing: false,
@@ -636,7 +690,7 @@ export const DentApp = Html.component({
             transaction,
           ]),
           error: null,
-        }),
+        }).run(LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) })),
 
       RequestedConfirmTransfer: ({ transactionId, counterpartId }) =>
         $.evolve({ error: null }).run(
@@ -767,15 +821,17 @@ export const DentApp = Html.component({
 
       CreatedCategory: ({ category }) => {
         const nextCategories = [...$.model.categories, category];
-        return $.evolve({
-          categories: nextCategories,
-          newCategoryName: "",
-          newRuleCategoryId: resolveDefaultRuleCategoryId(
-            $.model.newRuleCategoryId,
-            nextCategories,
-          ),
-          error: null,
-        });
+        return refreshBudget(
+          $.evolve({
+            categories: nextCategories,
+            newCategoryName: "",
+            newRuleCategoryId: resolveDefaultRuleCategoryId(
+              $.model.newRuleCategoryId,
+              nextCategories,
+            ),
+            error: null,
+          }),
+        );
       },
 
       ToggledShowArchivedCategories: () =>
@@ -817,15 +873,17 @@ export const DentApp = Html.component({
         const nextCategories = $.model.categories.map((c) =>
           c.id === category.id ? category : c,
         );
-        return $.evolve({
-          categories: nextCategories,
-          editingCategoryId: null,
-          newRuleCategoryId: resolveDefaultRuleCategoryId(
-            $.model.newRuleCategoryId,
-            nextCategories,
-          ),
-          error: null,
-        });
+        return refreshBudget(
+          $.evolve({
+            categories: nextCategories,
+            editingCategoryId: null,
+            newRuleCategoryId: resolveDefaultRuleCategoryId(
+              $.model.newRuleCategoryId,
+              nextCategories,
+            ),
+            error: null,
+          }),
+        );
       },
 
       UpdatedNewRulePattern: ({ value }) =>
@@ -941,7 +999,7 @@ export const DentApp = Html.component({
         const next = $.evolve({
           notice: `Applied rules to ${updatedCount} ${noun}.`,
           error: null,
-        });
+        }).run(LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) }));
         const refresh = refreshTransactionsForTab(next.model);
         return refresh.length > 0 ? next.run(...refresh) : next;
       },
@@ -1067,6 +1125,83 @@ export const DentApp = Html.component({
         );
       },
 
+      LoadedBudgetTemplate: ({ template }) =>
+        $.evolve(applyBudgetTemplate(template)),
+
+      LoadedMonthlyBudget: ({ budget }) =>
+        $.evolve({
+          monthlyBudget: budget,
+          budgetMonth: budget.month,
+          loadingBudget: false,
+        }),
+
+      UpdatedBudgetMonth: ({ value }) => {
+        const trimmed = value.trim();
+        if (isValidIsoMonth(trimmed)) {
+          return $.evolve({
+            budgetMonth: value,
+            editingMonthIncome: false,
+            editingMonthCategoryId: null,
+            error: null,
+          }).run(LoadMonthlyBudget.make({ month: trimmed }));
+        }
+        return $.evolve({ budgetMonth: value, error: null });
+      },
+
+      UpdatedTemplateIncomeInput: ({ value }) =>
+        $.evolve({ templateIncomeInput: value, error: null }),
+
+      UpdatedTemplateCategoryLimit: ({ categoryId, value }) =>
+        $.evolve({
+          templateCategoryDrafts: $.model.templateCategoryDrafts.map((d) =>
+            d.categoryId === categoryId ? { ...d, limitInput: value } : d,
+          ),
+          error: null,
+        }),
+
+      ToggledTemplateCategoryBuffer: ({ categoryId }) =>
+        $.evolve({
+          templateCategoryDrafts: $.model.templateCategoryDrafts.map((d) =>
+            d.categoryId === categoryId ? { ...d, isBuffer: !d.isBuffer } : d,
+          ),
+          error: null,
+        }),
+
+      SubmittedBudgetTemplate: () => {
+        const expectedIncomeCents = parseUsdToCents(
+          $.model.templateIncomeInput,
+        );
+        if (expectedIncomeCents === null || expectedIncomeCents < 0) {
+          return $.evolve({
+            error: "Expected monthly net income must be a non-negative USD amount.",
+          });
+        }
+        const categories: Array<{
+          categoryId: string;
+          limitCents: number;
+          isBuffer: boolean;
+        }> = [];
+        for (const draft of $.model.templateCategoryDrafts) {
+          const limitCents = parseUsdToCents(draft.limitInput);
+          if (limitCents === null || limitCents < 0) {
+            return $.evolve({
+              error: `Limit for ${draft.categoryName} must be a non-negative USD amount.`,
+            });
+          }
+          categories.push({
+            categoryId: draft.categoryId,
+            limitCents,
+            isBuffer: draft.isBuffer,
+          });
+        }
+        return $.evolve({ error: null, notice: null }).run(
+          UpdateBudgetTemplateCmd.make({
+            expectedIncomeCents,
+            categories,
+          }),
+        );
+      },
+
       CompletedImport: ({ result }) =>
         $.evolve({
           importing: false,
@@ -1077,11 +1212,113 @@ export const DentApp = Html.component({
           LoadAllTransactions.make(buildFilterQuery($.model)),
           LoadTransferCandidates.make(),
           LoadSpendingSummary.make({ month: $.model.summaryMonth }),
+          LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) }),
         ),
 
       ClearedImport: () =>
         $.evolve({
           ...emptyImportState(),
+          error: null,
+        }),
+
+      SavedBudgetTemplate: ({ template }) =>
+        $.evolve({
+          ...applyBudgetTemplate(template),
+          notice: "Saved default Budget template.",
+          error: null,
+        }).run(LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) })),
+
+      StartedEditMonthIncomeOverride: () => {
+        const current = $.model.monthlyBudget?.effectiveExpectedIncomeCents ?? 0;
+        return $.evolve({
+          editingMonthIncome: true,
+          monthIncomeOverrideInput: formatCentsForInput(current),
+          error: null,
+        });
+      },
+
+      CancelledEditMonthIncomeOverride: () =>
+        $.evolve({ editingMonthIncome: false, error: null }),
+
+      UpdatedMonthIncomeOverrideInput: ({ value }) =>
+        $.evolve({ monthIncomeOverrideInput: value, error: null }),
+
+      SubmittedMonthIncomeOverride: () => {
+        const cents = parseUsdToCents($.model.monthIncomeOverrideInput);
+        if (cents === null || cents < 0) {
+          return $.evolve({
+            error: "Expected income override must be a non-negative USD amount.",
+          });
+        }
+        return $.evolve({ error: null }).run(
+          UpdateBudgetMonthOverrideCmd.make({
+            month: activeBudgetMonth($.model),
+            input: { expectedIncomeCents: cents },
+          }),
+        );
+      },
+
+      ClearedMonthIncomeOverride: () =>
+        $.evolve({ error: null }).run(
+          UpdateBudgetMonthOverrideCmd.make({
+            month: activeBudgetMonth($.model),
+            input: { expectedIncomeCents: null },
+          }),
+        ),
+
+      StartedEditMonthCategoryOverride: ({ categoryId }) => {
+        const row = $.model.monthlyBudget?.categories.find(
+          (c) => c.categoryId === categoryId,
+        );
+        return $.evolve({
+          editingMonthCategoryId: categoryId,
+          monthCategoryOverrideInput: formatCentsForInput(
+            row?.effectiveLimitCents ?? 0,
+          ),
+          error: null,
+        });
+      },
+
+      CancelledEditMonthCategoryOverride: () =>
+        $.evolve({ editingMonthCategoryId: null, error: null }),
+
+      UpdatedMonthCategoryOverrideInput: ({ value }) =>
+        $.evolve({ monthCategoryOverrideInput: value, error: null }),
+
+      SubmittedMonthCategoryOverride: () => {
+        const categoryId = $.model.editingMonthCategoryId;
+        if (categoryId === null) return $.model;
+        const limitCents = parseUsdToCents($.model.monthCategoryOverrideInput);
+        if (limitCents === null || limitCents < 0) {
+          return $.evolve({
+            error: "Category limit override must be a non-negative USD amount.",
+          });
+        }
+        return $.evolve({ error: null }).run(
+          UpdateBudgetMonthOverrideCmd.make({
+            month: activeBudgetMonth($.model),
+            input: {
+              categoryOverrides: [{ categoryId, limitCents }],
+            },
+          }),
+        );
+      },
+
+      ClearedMonthCategoryOverride: ({ categoryId }) =>
+        $.evolve({ error: null }).run(
+          UpdateBudgetMonthOverrideCmd.make({
+            month: activeBudgetMonth($.model),
+            input: {
+              categoryOverrides: [{ categoryId, limitCents: null }],
+            },
+          }),
+        ),
+
+      SavedBudgetMonthOverride: ({ budget }) =>
+        $.evolve({
+          monthlyBudget: budget,
+          editingMonthIncome: false,
+          editingMonthCategoryId: null,
           error: null,
         }),
     }),
@@ -1126,6 +1363,11 @@ export const DentApp = Html.component({
                   .attr("type", "button")
                   .on("click", Message.SwitchedTab({ tab: "transactions" }))
                   .children("Transactions"),
+                h.button
+                  .class("nav-tab", model.activeTab === "budget" && "active")
+                  .attr("type", "button")
+                  .on("click", Message.SwitchedTab({ tab: "budget" }))
+                  .children("Budget"),
                 h.button
                   .class(
                     "nav-tab",
@@ -1179,7 +1421,9 @@ export const DentApp = Html.component({
                         ? renderTransactionsView(h, model)
                         : model.activeTab === "import"
                           ? renderImportView(h, model)
-                          : renderCategoriesRulesView(h, model),
+                          : model.activeTab === "budget"
+                            ? renderBudgetView(h, model)
+                            : renderCategoriesRulesView(h, model),
                   ),
             ),
     );

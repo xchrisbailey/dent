@@ -12,6 +12,7 @@ import type {
 } from "../src/domain/schemas.ts";
 import { ApiClient, type ApiClientShape } from "../src/ui/ApiClient.ts";
 import { DentApp, DentCommandsLive } from "../src/ui/DentApp.ts";
+import { makeDefaultBudgetApiStub } from "./helpers/budgetApiStub.ts";
 
 function makeInMemoryApiClient(seed?: {
   accounts?: Account[];
@@ -289,6 +290,7 @@ function makeInMemoryApiClient(seed?: {
         recentBackups: [],
       }),
     runBackup: () => Effect.fail(new Error("Unused")),
+    ...makeDefaultBudgetApiStub(),
   };
 }
 

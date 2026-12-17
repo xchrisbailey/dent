@@ -15,6 +15,7 @@ import {
   AuthStatus,
   BackupRun,
   BackupStatus,
+  BudgetTemplate,
   CategorizationRule,
   Category,
   CategoryNotFoundError,
@@ -29,6 +30,7 @@ import {
   ImportOfxInput,
   ImportResult,
   InvalidTransferError,
+  MonthlyBudget,
   PasskeyCredentialInfo,
   RecategorizeTransactionInput,
   RegistrationOptionsResponse,
@@ -44,6 +46,8 @@ import {
   UnauthorizedError,
   UpdateAccountInput,
   UpdateAuthSettingsInput,
+  UpdateBudgetMonthOverrideInput,
+  UpdateBudgetTemplateInput,
   UpdateCategoryInput,
   UpdateRuleInput,
   UpdateTransactionKindInput,
@@ -327,6 +331,35 @@ export const ImportsGroup = HttpApiGroup.make("imports")
     }),
   );
 
+export const BudgetsGroup = HttpApiGroup.make("budgets")
+  .add(
+    HttpApiEndpoint.get("getTemplate", "/budget/template", {
+      success: BudgetTemplate,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.put("updateTemplate", "/budget/template", {
+      payload: UpdateBudgetTemplateInput,
+      success: BudgetTemplate,
+      error: [ApiCategoryNotFoundError, ApiValidationError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("getMonthly", "/budget/monthly", {
+      query: { month: Schema.optional(Schema.String) },
+      success: MonthlyBudget,
+      error: ApiValidationError,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.put("updateOverride", "/budget/monthly/:month/override", {
+      params: { month: Schema.String },
+      payload: UpdateBudgetMonthOverrideInput,
+      success: MonthlyBudget,
+      error: [ApiCategoryNotFoundError, ApiValidationError],
+    }),
+  );
+
 export const DentApi = HttpApi.make("DentApi")
   .add(
     SystemGroup,
@@ -339,5 +372,6 @@ export const DentApi = HttpApi.make("DentApi")
     SettingsGroup,
     BackupsGroup,
     ImportsGroup,
+    BudgetsGroup,
   )
   .prefix("/api");
