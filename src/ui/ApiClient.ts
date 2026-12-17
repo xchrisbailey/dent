@@ -1,10 +1,20 @@
 import { Context, Effect, Layer } from "effect";
 import type {
   Account,
+  ApplyRulesResult,
+  CategorizationRule,
+  Category,
   CreateAccountInput,
+  CreateCategoryInput,
+  CreateRuleInput,
   CreateTransactionInput,
+  RecategorizeTransactionInput,
+  ReorderRulesInput,
   Transaction,
+  TransactionFilters,
   UpdateAccountInput,
+  UpdateCategoryInput,
+  UpdateRuleInput,
 } from "../domain/schemas.ts";
 
 export interface ApiClientShape {
@@ -19,10 +29,43 @@ export interface ApiClientShape {
   readonly listTransactions: (
     accountId: string,
   ) => Effect.Effect<ReadonlyArray<Transaction>, Error>;
+  readonly listAllTransactions: (
+    filters?: TransactionFilters,
+  ) => Effect.Effect<ReadonlyArray<Transaction>, Error>;
   readonly createTransaction: (
     accountId: string,
     input: CreateTransactionInput,
   ) => Effect.Effect<Transaction, Error>;
+  readonly recategorizeTransaction: (
+    id: string,
+    input: RecategorizeTransactionInput,
+  ) => Effect.Effect<Transaction, Error>;
+  readonly listCategories: (
+    includeArchived?: boolean,
+  ) => Effect.Effect<ReadonlyArray<Category>, Error>;
+  readonly createCategory: (
+    input: CreateCategoryInput,
+  ) => Effect.Effect<Category, Error>;
+  readonly updateCategory: (
+    id: string,
+    input: UpdateCategoryInput,
+  ) => Effect.Effect<Category, Error>;
+  readonly listRules: () => Effect.Effect<
+    ReadonlyArray<CategorizationRule>,
+    Error
+  >;
+  readonly createRule: (
+    input: CreateRuleInput,
+  ) => Effect.Effect<CategorizationRule, Error>;
+  readonly updateRule: (
+    id: string,
+    input: UpdateRuleInput,
+  ) => Effect.Effect<CategorizationRule, Error>;
+  readonly reorderRules: (
+    input: ReorderRulesInput,
+  ) => Effect.Effect<ReadonlyArray<CategorizationRule>, Error>;
+  readonly deleteRule: (id: string) => Effect.Effect<void, Error>;
+  readonly applyRules: () => Effect.Effect<ApplyRulesResult, Error>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -55,6 +98,27 @@ function requestJson<T>(
   });
 }
 
+function buildTransactionsUrl(filters?: TransactionFilters): string {
+  if (!filters) return "/api/transactions";
+  const params = new URLSearchParams();
+  if (filters.month && filters.month.trim().length > 0) {
+    params.set("month", filters.month.trim());
+  }
+  if (filters.accountId && filters.accountId.trim().length > 0) {
+    params.set("accountId", filters.accountId.trim());
+  }
+  if (filters.uncategorized) {
+    params.set("uncategorized", "true");
+  } else if (filters.categoryId && filters.categoryId.trim().length > 0) {
+    params.set("categoryId", filters.categoryId.trim());
+  }
+  if (filters.search && filters.search.trim().length > 0) {
+    params.set("search", filters.search.trim());
+  }
+  const qs = params.toString();
+  return qs.length > 0 ? `/api/transactions?${qs}` : "/api/transactions";
+}
+
 export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
   "ApiClient",
 ) {
@@ -74,6 +138,8 @@ export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
       requestJson<ReadonlyArray<Transaction>>(
         `/api/accounts/${encodeURIComponent(accountId)}/transactions`,
       ),
+    listAllTransactions: (filters) =>
+      requestJson<ReadonlyArray<Transaction>>(buildTransactionsUrl(filters)),
     createTransaction: (accountId, input) =>
       requestJson<Transaction>(
         `/api/accounts/${encodeURIComponent(accountId)}/transactions`,
@@ -82,5 +148,57 @@ export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
           body: JSON.stringify(input),
         },
       ),
+    recategorizeTransaction: (id, input) =>
+      requestJson<Transaction>(
+        `/api/transactions/${encodeURIComponent(id)}/category`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(input),
+        },
+      ),
+    listCategories: (includeArchived) =>
+      requestJson<ReadonlyArray<Category>>(
+        includeArchived
+          ? "/api/categories?includeArchived=true"
+          : "/api/categories",
+      ),
+    createCategory: (input) =>
+      requestJson<Category>("/api/categories", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    updateCategory: (id, input) =>
+      requestJson<Category>(`/api/categories/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    listRules: () =>
+      requestJson<ReadonlyArray<CategorizationRule>>("/api/rules"),
+    createRule: (input) =>
+      requestJson<CategorizationRule>("/api/rules", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    updateRule: (id, input) =>
+      requestJson<CategorizationRule>(
+        `/api/rules/${encodeURIComponent(id)}`,
+        {
+          method: "PATCH",
+          body: JSON.stringify(input),
+        },
+      ),
+    reorderRules: (input) =>
+      requestJson<ReadonlyArray<CategorizationRule>>("/api/rules/reorder", {
+        method: "PUT",
+        body: JSON.stringify(input),
+      }),
+    deleteRule: (id) =>
+      requestJson<null>(`/api/rules/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      }).pipe(Effect.asVoid),
+    applyRules: () =>
+      requestJson<ApplyRulesResult>("/api/rules/apply", {
+        method: "POST",
+      }),
   });
 }

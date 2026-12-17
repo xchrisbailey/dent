@@ -51,7 +51,42 @@ body {
 }
 
 .dent-header {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   margin-bottom: 16px;
+}
+
+@media (min-width: 768px) {
+  .dent-header {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+}
+
+.dent-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.nav-tab {
+  min-height: 40px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nav-tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
 }
 
 .dent-title {
@@ -66,17 +101,27 @@ body {
   font-size: 0.95rem;
 }
 
-.dent-alert {
+.dent-alert,
+.dent-notice {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
   margin-bottom: 16px;
+  border-radius: var(--radius);
+}
+
+.dent-alert {
   background: var(--danger-bg);
   border: 1px solid var(--danger-border);
-  border-radius: var(--radius);
   color: var(--negative);
+}
+
+.dent-notice {
+  background: var(--surface-muted);
+  border: 1px solid var(--accent);
+  color: var(--text);
 }
 
 .dent-grid {
@@ -129,7 +174,9 @@ body {
 }
 
 .account-list,
-.tx-list {
+.item-list,
+.tx-list,
+.rule-list {
   list-style: none;
   margin: 0 0 18px;
   padding: 0;
@@ -138,7 +185,8 @@ body {
   gap: 8px;
 }
 
-.account-card {
+.account-card,
+.item-card {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -153,7 +201,8 @@ body {
   background: var(--surface-muted);
 }
 
-.account-card.editing {
+.account-card.editing,
+.item-card.editing {
   display: block;
   padding: 12px;
 }
@@ -182,7 +231,8 @@ body {
   min-width: 0;
 }
 
-.account-name {
+.account-name,
+.item-name {
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -215,24 +265,113 @@ body {
   color: var(--negative);
 }
 
-.tx-row {
+.tx-row,
+.rule-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px 12px;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 10px;
 }
 
-.tx-info {
+.tx-title-line,
+.rule-title-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tx-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.tx-category-select {
+  min-height: 40px;
+  max-width: 180px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+}
+
+.badge-manual {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.filter-bar {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+@media (min-width: 640px) {
+  .filter-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 960px) {
+  .filter-bar {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    align-items: end;
+  }
+}
+
+.checkbox-field {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+}
+
+.checkbox-field input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+}
+
+.inline-toggle {
+  margin-bottom: 12px;
+}
+
+.category-row {
+  justify-content: space-between;
+}
+
+.category-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tx-info,
+.rule-info {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.tx-merchant {
+.tx-merchant,
+.rule-pattern {
   font-weight: 600;
 }
 
@@ -249,12 +388,14 @@ body {
   border-top: 1px solid var(--border);
 }
 
-.account-card.editing .stack-form {
+.account-card.editing .stack-form,
+.item-card.editing .stack-form {
   padding-top: 0;
   border-top: 0;
 }
 
-.add-tx-form {
+.add-tx-form,
+.subpanel-form {
   margin-bottom: 18px;
   padding: 14px;
   border: 1px solid var(--border);
