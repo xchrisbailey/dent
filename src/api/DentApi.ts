@@ -22,6 +22,9 @@ export const SystemGroup = HttpApiGroup.make("system").add(
   }),
 );
 
+const ApiNotFoundError = AccountNotFoundError.pipe(HttpApiSchema.status(404));
+const ApiValidationError = ValidationError.pipe(HttpApiSchema.status(400));
+
 export const AccountsGroup = HttpApiGroup.make("accounts")
   .add(
     HttpApiEndpoint.get("list", "/accounts", {
@@ -32,14 +35,14 @@ export const AccountsGroup = HttpApiGroup.make("accounts")
     HttpApiEndpoint.post("create", "/accounts", {
       payload: CreateAccountInput,
       success: Account.pipe(HttpApiSchema.status(201)),
-      error: ValidationError,
+      error: ApiValidationError,
     }),
   )
   .add(
     HttpApiEndpoint.get("get", "/accounts/:id", {
       params: { id: Schema.String },
       success: Account,
-      error: AccountNotFoundError,
+      error: ApiNotFoundError,
     }),
   )
   .add(
@@ -47,7 +50,7 @@ export const AccountsGroup = HttpApiGroup.make("accounts")
       params: { id: Schema.String },
       payload: UpdateAccountInput,
       success: Account,
-      error: [AccountNotFoundError, ValidationError],
+      error: [ApiNotFoundError, ApiValidationError],
     }),
   );
 
@@ -56,7 +59,7 @@ export const TransactionsGroup = HttpApiGroup.make("transactions")
     HttpApiEndpoint.get("listByAccount", "/accounts/:id/transactions", {
       params: { id: Schema.String },
       success: Schema.Array(Transaction),
-      error: AccountNotFoundError,
+      error: ApiNotFoundError,
     }),
   )
   .add(
@@ -64,7 +67,7 @@ export const TransactionsGroup = HttpApiGroup.make("transactions")
       params: { id: Schema.String },
       payload: CreateTransactionInput,
       success: Transaction.pipe(HttpApiSchema.status(201)),
-      error: [AccountNotFoundError, ValidationError],
+      error: [ApiNotFoundError, ApiValidationError],
     }),
   );
 

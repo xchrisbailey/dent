@@ -1,7 +1,11 @@
 import { Effect, Layer, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { formatCents, parseUsdToCents } from "../domain/money.ts";
+import {
+  formatCents,
+  formatCentsForInput,
+  parseUsdToCents,
+} from "../domain/money.ts";
 import {
   Account,
   AccountType,
@@ -26,14 +30,6 @@ function formatAccountType(type: AccountType): string {
   return (
     ACCOUNT_TYPE_OPTIONS.find((opt) => opt.value === type)?.label ?? type
   );
-}
-
-function centsToInputValue(cents: number): string {
-  const negative = cents < 0;
-  const abs = Math.abs(cents);
-  const dollars = Math.floor(abs / 100);
-  const rem = abs % 100;
-  return `${negative ? "-" : ""}${dollars}.${String(rem).padStart(2, "0")}`;
 }
 
 function todayIsoDate(): string {
@@ -211,16 +207,10 @@ export const DentCommandsLive = Layer.mergeAll(
   CreateTransactionCmd.layer,
 );
 
+const isAccountType = Schema.is(AccountType);
+
 function parseAccountType(raw: string): AccountType {
-  if (
-    raw === "checking" ||
-    raw === "savings" ||
-    raw === "credit_card" ||
-    raw === "loan"
-  ) {
-    return raw;
-  }
-  return "checking";
+  return isAccountType(raw) ? raw : "checking";
 }
 
 function parseDirection(raw: string): TxDirection {
@@ -348,7 +338,7 @@ export const DentApp = Html.component({
           editingAccountId: account.id,
           editAccountName: account.name,
           editAccountType: account.type,
-          editAccountBalance: centsToInputValue(account.balanceCents),
+          editAccountBalance: formatCentsForInput(account.balanceCents),
           error: null,
         }),
 
@@ -413,14 +403,14 @@ export const DentApp = Html.component({
           return $.evolve({ error: "Merchant cannot be empty." });
         }
         const parsedCents = parseUsdToCents($.model.newTxAmount);
-        if (parsedCents === null || parsedCents === 0) {
+        if (parsedCents === null || parsedCents <= 0) {
           return $.evolve({
-            error: "Amount must be a non-zero USD value (e.g. 24.50).",
+            error:
+              "Amount must be a positive USD value (use Direction for outflow/inflow).",
           });
         }
-        const absCents = Math.abs(parsedCents);
         const amountCents =
-          $.model.newTxDirection === "outflow" ? -absCents : absCents;
+          $.model.newTxDirection === "outflow" ? -parsedCents : parsedCents;
 
         return $.evolve({ error: null }).run(
           CreateTransactionCmd.make({
@@ -443,11 +433,14 @@ export const DentApp = Html.component({
               }
             : a,
         );
-        const updatedTransactions = [transaction, ...$.model.transactions].sort(
-          (a, b) =>
-            b.date.localeCompare(a.date) ||
-            b.createdAt.localeCompare(a.createdAt),
-        );
+        const updatedTransactions =
+          $.model.selectedAccountId === transaction.accountId
+            ? [transaction, ...$.model.transactions].sort(
+                (a, b) =>
+                  b.date.localeCompare(a.date) ||
+                  b.createdAt.localeCompare(a.createdAt),
+              )
+            : $.model.transactions;
         return $.evolve({
           accounts: updatedAccounts,
           transactions: updatedTransactions,

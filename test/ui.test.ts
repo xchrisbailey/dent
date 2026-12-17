@@ -236,4 +236,36 @@ describe("DentApp UI", () => {
       }),
     );
   });
+
+  test("rejects negative Transaction amounts and preserves Account balance", async () => {
+    await runUiTest(
+      {
+        accounts: [
+          {
+            id: "acc-1",
+            name: "Main Checking",
+            type: "checking",
+            source: "manual",
+            balanceCents: 100000,
+            createdAt: "2026-12-17T10:00:00.000Z",
+            updatedAt: "2026-12-17T10:00:00.000Z",
+          },
+        ],
+      },
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(DentApp, {});
+        yield* play.type(HtmlLocator.label("Date"), "2026-12-17");
+        yield* play.type(HtmlLocator.label("Merchant"), "Refund");
+        yield* play.change(HtmlLocator.label("Direction"), "inflow");
+        yield* play.type(HtmlLocator.label("Amount ($)"), "-25.00");
+        yield* play.click(
+          HtmlLocator.role("button", { name: "Add Transaction" }),
+        );
+
+        yield* play.expect(HtmlLocator.role("alert")).toExist();
+        yield* play.expect(Locator.text("Refund")).toBeAbsent();
+        yield* play.expect(Locator.text("$1,000.00")).toExist();
+      }),
+    );
+  });
 });

@@ -67,11 +67,9 @@ export type HealthResponse = typeof HealthResponse.Type;
 export class AccountNotFoundError extends Schema.TaggedError<AccountNotFoundError>()(
   "AccountNotFoundError",
   { accountId: Schema.String },
-  { httpApiStatus: 404 },
 ) {}
 
 export class ValidationError extends Schema.TaggedError<ValidationError>()(
   "ValidationError",
   { message: Schema.String },
-  { httpApiStatus: 400 },
 ) {}

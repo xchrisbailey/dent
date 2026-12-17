@@ -45,52 +45,42 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+function requestJson<T>(
+  url: string,
+  init?: RequestInit,
+): Effect.Effect<T, Error> {
+  return Effect.tryPromise({
+    try: () => fetchJson<T>(url, init),
+    catch: (err) => (err instanceof Error ? err : new Error(String(err))),
+  });
+}
+
 export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
   "ApiClient",
 ) {
   static readonly live = Layer.succeed(ApiClient, {
-    listAccounts: () =>
-      Effect.tryPromise({
-        try: () => fetchJson<ReadonlyArray<Account>>("/api/accounts"),
-        catch: (err) => (err instanceof Error ? err : new Error(String(err))),
-      }),
+    listAccounts: () => requestJson<ReadonlyArray<Account>>("/api/accounts"),
     createAccount: (input) =>
-      Effect.tryPromise({
-        try: () =>
-          fetchJson<Account>("/api/accounts", {
-            method: "POST",
-            body: JSON.stringify(input),
-          }),
-        catch: (err) => (err instanceof Error ? err : new Error(String(err))),
+      requestJson<Account>("/api/accounts", {
+        method: "POST",
+        body: JSON.stringify(input),
       }),
     updateAccount: (id, input) =>
-      Effect.tryPromise({
-        try: () =>
-          fetchJson<Account>(`/api/accounts/${encodeURIComponent(id)}`, {
-            method: "PATCH",
-            body: JSON.stringify(input),
-          }),
-        catch: (err) => (err instanceof Error ? err : new Error(String(err))),
+      requestJson<Account>(`/api/accounts/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
       }),
     listTransactions: (accountId) =>
-      Effect.tryPromise({
-        try: () =>
-          fetchJson<ReadonlyArray<Transaction>>(
-            `/api/accounts/${encodeURIComponent(accountId)}/transactions`,
-          ),
-        catch: (err) => (err instanceof Error ? err : new Error(String(err))),
-      }),
+      requestJson<ReadonlyArray<Transaction>>(
+        `/api/accounts/${encodeURIComponent(accountId)}/transactions`,
+      ),
     createTransaction: (accountId, input) =>
-      Effect.tryPromise({
-        try: () =>
-          fetchJson<Transaction>(
-            `/api/accounts/${encodeURIComponent(accountId)}/transactions`,
-            {
-              method: "POST",
-              body: JSON.stringify(input),
-            },
-          ),
-        catch: (err) => (err instanceof Error ? err : new Error(String(err))),
-      }),
+      requestJson<Transaction>(
+        `/api/accounts/${encodeURIComponent(accountId)}/transactions`,
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
+      ),
   });
 }

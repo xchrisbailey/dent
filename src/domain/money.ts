@@ -60,14 +60,30 @@ export function parseUsdToCents(input: string): number | null {
   return signed === 0 ? 0 : signed;
 }
 
-export function formatCents(cents: number): string {
+function splitCents(cents: number): {
+  readonly negative: boolean;
+  readonly dollars: number;
+  readonly centsPart: string;
+} {
   if (!Number.isSafeInteger(cents)) {
     throw new RangeError(`Expected safe integer cents, got ${cents}`);
   }
   const negative = cents < 0;
   const abs = Math.abs(cents);
-  const dollars = Math.floor(abs / 100);
-  const remainder = abs % 100;
+  return {
+    negative,
+    dollars: Math.floor(abs / 100),
+    centsPart: String(abs % 100).padStart(2, "0"),
+  };
+}
+
+export function formatCents(cents: number): string {
+  const { negative, dollars, centsPart } = splitCents(cents);
   const groupedDollars = String(dollars).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${negative ? "-" : ""}$${groupedDollars}.${String(remainder).padStart(2, "0")}`;
+  return `${negative ? "-" : ""}$${groupedDollars}.${centsPart}`;
+}
+
+export function formatCentsForInput(cents: number): string {
+  const { negative, dollars, centsPart } = splitCents(cents);
+  return `${negative ? "-" : ""}${dollars}.${centsPart}`;
 }
