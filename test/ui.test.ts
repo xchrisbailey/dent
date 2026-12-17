@@ -61,6 +61,12 @@ function makeInMemoryApiClient(seed?: {
       Effect.sync(() =>
         (transactionsByAccount[accountId] ?? []).map((t) => ({ ...t })),
       ),
+    listAllTransactions: () =>
+      Effect.sync(() =>
+        Object.values(transactionsByAccount)
+          .flat()
+          .map((t) => ({ ...t })),
+      ),
     createTransaction: (accountId: string, input: CreateTransactionInput) =>
       Effect.sync(() => {
         const idx = accounts.findIndex((a) => a.id === accountId);
@@ -77,6 +83,12 @@ function makeInMemoryApiClient(seed?: {
           date: input.date,
           merchant: input.merchant.trim(),
           amountCents: input.amountCents,
+          categoryId: null,
+          categoryUserModified: false,
+          kind: "spending",
+          kindUserModified: false,
+          linkedTransferId: null,
+          transferCandidateId: null,
           createdAt: "2026-12-17T12:10:00.000Z",
         };
         const list = transactionsByAccount[accountId] ?? [];
@@ -105,6 +117,61 @@ function makeInMemoryApiClient(seed?: {
         recentBackups: [],
       }),
     runBackup: () => Effect.fail(new Error("Unused")),
+    recategorizeTransaction: (id, input) =>
+      Effect.sync(() => {
+        for (const list of Object.values(transactionsByAccount)) {
+          const idx = list.findIndex((t) => t.id === id);
+          if (idx !== -1) {
+            const updated: Transaction = {
+              ...list[idx]!,
+              categoryId: input.categoryId,
+              categoryUserModified: true,
+            };
+            list[idx] = updated;
+            return { ...updated };
+          }
+        }
+        throw new Error(`Missing transaction ${id}`);
+      }),
+    listCategories: () => Effect.succeed([]),
+    createCategory: (input) =>
+      Effect.sync(() => ({
+        id: `cat-${seq++}`,
+        name: input.name.trim(),
+        archivedAt: null,
+        createdAt: "2026-12-17T12:00:00.000Z",
+        updatedAt: "2026-12-17T12:00:00.000Z",
+      })),
+    updateCategory: (id) => Effect.fail(new Error(`Missing category ${id}`)),
+    listRules: () => Effect.succeed([]),
+    createRule: () => Effect.fail(new Error("Not used")),
+    updateRule: (id) => Effect.fail(new Error(`Missing rule ${id}`)),
+    reorderRules: () => Effect.succeed([]),
+    deleteRule: () => Effect.void,
+    applyRules: () => Effect.succeed({ updatedCount: 0 }),
+    listTransferCandidates: () => Effect.succeed([]),
+    confirmTransfer: () => Effect.fail(new Error("Not implemented in seed")),
+    unlinkTransfer: () => Effect.fail(new Error("Not implemented in seed")),
+    updateTransactionKind: () =>
+      Effect.fail(new Error("Not implemented in seed")),
+    getSpendingSummary: () =>
+      Effect.sync(() => {
+        const all = Object.values(transactionsByAccount).flat();
+        let spendingRaw = 0;
+        let incomeCents = 0;
+        let transferCount = 0;
+        for (const t of all) {
+          if (t.kind === "spending") spendingRaw += t.amountCents;
+          else if (t.kind === "income") incomeCents += t.amountCents;
+          else if (t.kind === "transfer") transferCount += 1;
+        }
+        return {
+          month: null,
+          spendingCents: spendingRaw === 0 ? 0 : -spendingRaw,
+          incomeCents,
+          transferCount,
+        };
+      }),
   };
 }
 
@@ -164,6 +231,12 @@ describe("DentApp UI", () => {
               date: "2026-12-16",
               merchant: "Trader Joe's",
               amountCents: -4550,
+              categoryId: null,
+              categoryUserModified: false,
+              kind: "spending",
+              kindUserModified: false,
+              linkedTransferId: null,
+              transferCandidateId: null,
               createdAt: "2026-12-16T12:00:00.000Z",
             },
           ],

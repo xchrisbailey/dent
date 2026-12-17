@@ -33,6 +33,43 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
     ],
   },
   {
+    id: 2,
+    name: "002_categories_and_rules",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS categories (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        archived_at TEXT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS categorization_rules (
+        id TEXT PRIMARY KEY,
+        pattern TEXT NOT NULL,
+        category_id TEXT NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+        priority INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `ALTER TABLE transactions ADD COLUMN category_id TEXT NULL REFERENCES categories(id)`,
+      `ALTER TABLE transactions ADD COLUMN category_user_modified INTEGER NOT NULL DEFAULT 0`,
+      `CREATE INDEX IF NOT EXISTS idx_transactions_category ON transactions(category_id)`,
+      `CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(date DESC, created_at DESC)`,
+    ],
+  },
+  {
+    id: 3,
+    name: "003_transaction_kind_and_transfers",
+    statements: [
+      `ALTER TABLE transactions ADD COLUMN kind TEXT NOT NULL DEFAULT 'spending' CHECK (kind IN ('spending', 'income', 'transfer'))`,
+      `ALTER TABLE transactions ADD COLUMN kind_user_modified INTEGER NOT NULL DEFAULT 0`,
+      `ALTER TABLE transactions ADD COLUMN linked_transfer_id TEXT NULL REFERENCES transactions(id) ON DELETE SET NULL`,
+      `ALTER TABLE transactions ADD COLUMN transfer_candidate_id TEXT NULL REFERENCES transactions(id) ON DELETE SET NULL`,
+      `CREATE INDEX IF NOT EXISTS idx_transactions_kind ON transactions(kind)`,
+      `CREATE INDEX IF NOT EXISTS idx_transactions_amount_date ON transactions(amount_cents, date)`,
+    ],
+  },
+  {
     id: 4,
     name: "004_settings_passkeys_and_backups",
     statements: [

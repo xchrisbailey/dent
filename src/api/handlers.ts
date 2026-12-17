@@ -9,8 +9,11 @@ import {
   SESSION_COOKIE_NAME,
 } from "../services/AuthService.ts";
 import { BackupService } from "../services/BackupService.ts";
+import { CategoryService } from "../services/CategoryService.ts";
+import { RuleService } from "../services/RuleService.ts";
 import { SettingsService } from "../services/SettingsService.ts";
 import { TransactionService } from "../services/TransactionService.ts";
+import { TransferService } from "../services/TransferService.ts";
 import { DentApi } from "./DentApi.ts";
 
 const orDieOnSqlError = <A, E, R>(
@@ -67,11 +70,95 @@ export const AccountsHandlersLive = HttpApiBuilder.group(
       ),
 );
 
+export const CategoriesHandlersLive = HttpApiBuilder.group(
+  DentApi,
+  "categories",
+  (handlers) =>
+    handlers
+      .handle("list", ({ query }) =>
+        Effect.gen(function* () {
+          const categories = yield* CategoryService;
+          return yield* orDieOnSqlError(
+            categories.list({ includeArchived: query.includeArchived }),
+          );
+        }),
+      )
+      .handle("create", ({ payload }) =>
+        Effect.gen(function* () {
+          const categories = yield* CategoryService;
+          return yield* orDieOnSqlError(categories.create(payload));
+        }),
+      )
+      .handle("update", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const categories = yield* CategoryService;
+          return yield* orDieOnSqlError(categories.update(params.id, payload));
+        }),
+      ),
+);
+
+export const RulesHandlersLive = HttpApiBuilder.group(
+  DentApi,
+  "rules",
+  (handlers) =>
+    handlers
+      .handle("list", () =>
+        Effect.gen(function* () {
+          const rules = yield* RuleService;
+          return yield* orDieOnSqlError(rules.list());
+        }),
+      )
+      .handle("create", ({ payload }) =>
+        Effect.gen(function* () {
+          const rules = yield* RuleService;
+          return yield* orDieOnSqlError(rules.create(payload));
+        }),
+      )
+      .handle("reorder", ({ payload }) =>
+        Effect.gen(function* () {
+          const rules = yield* RuleService;
+          return yield* orDieOnSqlError(rules.reorder(payload.ruleIds));
+        }),
+      )
+      .handle("apply", () =>
+        Effect.gen(function* () {
+          const rules = yield* RuleService;
+          return yield* orDieOnSqlError(rules.applyRules());
+        }),
+      )
+      .handle("update", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const rules = yield* RuleService;
+          return yield* orDieOnSqlError(rules.update(params.id, payload));
+        }),
+      )
+      .handle("remove", ({ params }) =>
+        Effect.gen(function* () {
+          const rules = yield* RuleService;
+          return yield* orDieOnSqlError(rules.remove(params.id));
+        }),
+      ),
+);
+
 export const TransactionsHandlersLive = HttpApiBuilder.group(
   DentApi,
   "transactions",
   (handlers) =>
     handlers
+      .handle("listAll", ({ query }) =>
+        Effect.gen(function* () {
+          const transactions = yield* TransactionService;
+          return yield* orDieOnSqlError(transactions.listAll(query));
+        }),
+      )
+      .handle("summary", ({ query }) =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(
+            transfers.getSpendingSummary(query.month),
+          );
+        }),
+      )
       .handle("listByAccount", ({ params }) =>
         Effect.gen(function* () {
           const transactions = yield* TransactionService;
@@ -84,6 +171,58 @@ export const TransactionsHandlersLive = HttpApiBuilder.group(
           return yield* orDieOnSqlError(
             transactions.create(params.id, payload),
           );
+        }),
+      )
+      .handle("recategorize", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const transactions = yield* TransactionService;
+          return yield* orDieOnSqlError(
+            transactions.recategorize(params.id, payload.categoryId),
+          );
+        }),
+      )
+      .handle("updateKind", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(
+            transfers.updateKind(params.id, payload.kind),
+          );
+        }),
+      )
+      .handle("unlinkTransfer", ({ params }) =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(transfers.unlinkTransfer(params.id));
+        }),
+      ),
+);
+
+export const TransfersHandlersLive = HttpApiBuilder.group(
+  DentApi,
+  "transfers",
+  (handlers) =>
+    handlers
+      .handle("listCandidates", () =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(transfers.listCandidates());
+        }),
+      )
+      .handle("confirm", ({ payload }) =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(
+            transfers.confirmTransfer(
+              payload.transactionId,
+              payload.counterpartId,
+            ),
+          );
+        }),
+      )
+      .handle("detect", () =>
+        Effect.gen(function* () {
+          const transfers = yield* TransferService;
+          return yield* orDieOnSqlError(transfers.detectCandidates());
         }),
       ),
 );

@@ -1,0 +1,277 @@
+import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
+import { type Html } from "effect/ui/html";
+import {
+  Account,
+  AccountType,
+  AuthStatus,
+  BackupRun,
+  BackupStatus,
+  CategorizationRule,
+  Category,
+  PasskeyCredentialInfo,
+  SpendingSummary,
+  Transaction,
+  TransactionKind,
+  TransferCandidate,
+} from "../domain/schemas.ts";
+
+export const NavTab = Schema.Literals([
+  "accounts",
+  "transactions",
+  "categories",
+  "settings",
+]);
+export type NavTab = typeof NavTab.Type;
+
+export const TxDirection = Schema.Literals(["outflow", "inflow"]);
+export type TxDirection = typeof TxDirection.Type;
+
+export const Model = Schema.Struct({
+  activeTab: NavTab,
+  authStatus: Schema.NullOr(AuthStatus),
+  backupStatus: Schema.NullOr(BackupStatus),
+  loadingAuth: Schema.Boolean,
+  busyPasskey: Schema.Boolean,
+  busyBackup: Schema.Boolean,
+  passkeyName: Schema.String,
+
+  accounts: Schema.Array(Account),
+  selectedAccountId: Schema.NullOr(Schema.String),
+  transactions: Schema.Array(Transaction),
+  allTransactions: Schema.Array(Transaction),
+  categories: Schema.Array(Category),
+  rules: Schema.Array(CategorizationRule),
+  transferCandidates: Schema.Array(TransferCandidate),
+  summary: Schema.NullOr(SpendingSummary),
+  summaryMonth: Schema.String,
+
+  loadingAccounts: Schema.Boolean,
+  loadingTransactions: Schema.Boolean,
+  loadingAllTransactions: Schema.Boolean,
+  loadingCategories: Schema.Boolean,
+  loadingRules: Schema.Boolean,
+  error: Schema.NullOr(Schema.String),
+  notice: Schema.NullOr(Schema.String),
+
+  newAccountName: Schema.String,
+  newAccountType: AccountType,
+  newAccountBalance: Schema.String,
+
+  editingAccountId: Schema.NullOr(Schema.String),
+  editAccountName: Schema.String,
+  editAccountType: AccountType,
+  editAccountBalance: Schema.String,
+
+  newTxDate: Schema.String,
+  newTxMerchant: Schema.String,
+  newTxDirection: TxDirection,
+  newTxAmount: Schema.String,
+
+  filterMonth: Schema.String,
+  filterAccountId: Schema.String,
+  filterCategoryId: Schema.String,
+  filterUncategorized: Schema.Boolean,
+  filterSearch: Schema.String,
+
+  newCategoryName: Schema.String,
+  showArchivedCategories: Schema.Boolean,
+  editingCategoryId: Schema.NullOr(Schema.String),
+  editCategoryName: Schema.String,
+
+  newRulePattern: Schema.String,
+  newRuleCategoryId: Schema.String,
+  editingRuleId: Schema.NullOr(Schema.String),
+  editRulePattern: Schema.String,
+  editRuleCategoryId: Schema.String,
+});
+export type Model = typeof Model.Type;
+
+export const Message = UiSchema.TaggedEnum({
+  LoadedAuthStatus: { authStatus: AuthStatus },
+  LoadedBackupStatus: { backupStatus: BackupStatus },
+  SwitchedTab: { tab: NavTab },
+
+  UpdatedPasskeyName: { value: Schema.String },
+  ClickedRegisterPasskey: {},
+  RegisteredPasskey: { passkey: PasskeyCredentialInfo },
+  ClickedTogglePasskeyAuth: { enabled: Schema.Boolean },
+  UpdatedAuthSettings: { authStatus: AuthStatus },
+  ClickedLoginWithPasskey: {},
+  LoggedIn: { authStatus: AuthStatus },
+  ClickedLogout: {},
+  LoggedOut: {},
+
+  ClickedRunBackup: {},
+  CompletedBackup: { run: BackupRun },
+
+  LoadedAccounts: { accounts: Schema.Array(Account) },
+  LoadedTransactions: {
+    accountId: Schema.String,
+    transactions: Schema.Array(Transaction),
+  },
+  LoadedAllTransactions: { transactions: Schema.Array(Transaction) },
+  LoadedCategories: { categories: Schema.Array(Category) },
+  LoadedRules: { rules: Schema.Array(CategorizationRule) },
+  LoadedTransferCandidates: { candidates: Schema.Array(TransferCandidate) },
+  LoadedSummary: { summary: SpendingSummary },
+  UpdatedSummaryMonth: { value: Schema.String },
+
+  SelectedAccount: { accountId: Schema.String },
+  FailedRequest: { message: Schema.String },
+  DismissedError: {},
+  DismissedNotice: {},
+
+  UpdatedNewAccountName: { value: Schema.String },
+  UpdatedNewAccountType: { value: AccountType },
+  UpdatedNewAccountBalance: { value: Schema.String },
+  SubmittedNewAccount: {},
+  CreatedAccount: { account: Account },
+
+  StartedEditAccount: { account: Account },
+  CancelledEditAccount: {},
+  UpdatedEditAccountName: { value: Schema.String },
+  UpdatedEditAccountType: { value: AccountType },
+  UpdatedEditAccountBalance: { value: Schema.String },
+  SubmittedEditAccount: {},
+  UpdatedAccount: { account: Account },
+
+  UpdatedNewTxDate: { value: Schema.String },
+  UpdatedNewTxMerchant: { value: Schema.String },
+  UpdatedNewTxDirection: { value: TxDirection },
+  UpdatedNewTxAmount: { value: Schema.String },
+  SubmittedNewTransaction: {},
+  CreatedTransaction: { transaction: Transaction },
+
+  ChangedTransactionCategory: {
+    transactionId: Schema.String,
+    categoryId: Schema.NullOr(Schema.String),
+  },
+  RecategorizedTransaction: { transaction: Transaction },
+
+  RequestedConfirmTransfer: {
+    transactionId: Schema.String,
+    counterpartId: Schema.String,
+  },
+  ConfirmedTransfer: {
+    transaction: Transaction,
+    counterpart: Transaction,
+  },
+  RequestedUnlinkTransfer: { transactionId: Schema.String },
+  UnlinkedTransfer: {
+    transaction: Transaction,
+    counterpart: Transaction,
+  },
+  RequestedUpdateTransactionKind: {
+    transactionId: Schema.String,
+    kind: TransactionKind,
+  },
+  UpdatedTransactionKind: { transaction: Transaction },
+
+  UpdatedFilterMonth: { value: Schema.String },
+  UpdatedFilterAccount: { value: Schema.String },
+  UpdatedFilterCategory: { value: Schema.String },
+  ToggledFilterUncategorized: {},
+  UpdatedFilterSearch: { value: Schema.String },
+  ClearedTxFilters: {},
+
+  UpdatedNewCategoryName: { value: Schema.String },
+  SubmittedNewCategory: {},
+  CreatedCategory: { category: Category },
+  ToggledShowArchivedCategories: {},
+  StartedEditCategory: { category: Category },
+  CancelledEditCategory: {},
+  UpdatedEditCategoryName: { value: Schema.String },
+  SubmittedEditCategory: {},
+  ToggledArchiveCategory: { category: Category },
+  UpdatedCategory: { category: Category },
+
+  UpdatedNewRulePattern: { value: Schema.String },
+  UpdatedNewRuleCategoryId: { value: Schema.String },
+  SubmittedNewRule: {},
+  CreatedRule: { rule: CategorizationRule },
+  StartedEditRule: { rule: CategorizationRule },
+  CancelledEditRule: {},
+  UpdatedEditRulePattern: { value: Schema.String },
+  UpdatedEditRuleCategoryId: { value: Schema.String },
+  SubmittedEditRule: {},
+  UpdatedRule: { rule: CategorizationRule },
+  MovedRule: { ruleId: Schema.String, direction: Schema.Literals(["up", "down"]) },
+  ReorderedRules: { rules: Schema.Array(CategorizationRule) },
+  ClickedDeleteRule: { ruleId: Schema.String },
+  DeletedRule: { ruleId: Schema.String },
+  ClickedApplyRules: {},
+  AppliedRules: { updatedCount: Schema.Int },
+});
+export type Message = typeof Message.Type;
+
+export type DentView = Html.H<Message>;
+
+export function isLoginRequired(model: Model): boolean {
+  return (
+    model.authStatus !== null &&
+    model.authStatus.passkeyAuthEnabled &&
+    !model.authStatus.authenticated
+  );
+}
+
+export function initialModel(todayIso: string): Model {
+  return {
+    activeTab: "accounts",
+    authStatus: null,
+    backupStatus: null,
+    loadingAuth: true,
+    busyPasskey: false,
+    busyBackup: false,
+    passkeyName: "",
+
+    accounts: [],
+    selectedAccountId: null,
+    transactions: [],
+    allTransactions: [],
+    categories: [],
+    rules: [],
+    transferCandidates: [],
+    summary: null,
+    summaryMonth: "",
+
+    loadingAccounts: true,
+    loadingTransactions: false,
+    loadingAllTransactions: false,
+    loadingCategories: true,
+    loadingRules: true,
+    error: null,
+    notice: null,
+
+    newAccountName: "",
+    newAccountType: "checking",
+    newAccountBalance: "0.00",
+
+    editingAccountId: null,
+    editAccountName: "",
+    editAccountType: "checking",
+    editAccountBalance: "0.00",
+
+    newTxDate: todayIso,
+    newTxMerchant: "",
+    newTxDirection: "outflow",
+    newTxAmount: "",
+
+    filterMonth: "",
+    filterAccountId: "",
+    filterCategoryId: "",
+    filterUncategorized: false,
+    filterSearch: "",
+
+    newCategoryName: "",
+    showArchivedCategories: false,
+    editingCategoryId: null,
+    editCategoryName: "",
+
+    newRulePattern: "",
+    newRuleCategoryId: "",
+    editingRuleId: null,
+    editRulePattern: "",
+    editRuleCategoryId: "",
+  };
+}

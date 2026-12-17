@@ -12,20 +12,26 @@ import {
   WebAuthnVerifier,
 } from "../services/AuthService.ts";
 import { BackupService } from "../services/BackupService.ts";
+import { CategoryService } from "../services/CategoryService.ts";
+import { RuleService } from "../services/RuleService.ts";
 import {
   AppConfig,
   type AppConfigValues,
   SettingsService,
 } from "../services/SettingsService.ts";
 import { TransactionService } from "../services/TransactionService.ts";
+import { TransferService } from "../services/TransferService.ts";
 import { DentApi } from "./DentApi.ts";
 import {
   AccountsHandlersLive,
   AuthHandlersLive,
   BackupsHandlersLive,
+  CategoriesHandlersLive,
+  RulesHandlersLive,
   SettingsHandlersLive,
   SystemHandlersLive,
   TransactionsHandlersLive,
+  TransfersHandlersLive,
 } from "./handlers.ts";
 
 export interface ApiLayerOptions {
@@ -113,9 +119,15 @@ export function makeApiLayer(options?: ApiLayerOptions) {
   );
   const BackupLive = BackupService.layer.pipe(Layer.provideMerge(SettingsLive));
 
+  const CategoryLive = CategoryService.layer;
+  const RuleLive = RuleService.layer.pipe(Layer.provideMerge(CategoryLive));
+  const TransactionLive = TransactionService.layer.pipe(
+    Layer.provideMerge(RuleLive),
+  );
   const ServicesLive = Layer.mergeAll(
     AccountService.layer,
-    TransactionService.layer,
+    TransactionLive,
+    TransferService.layer,
     SettingsLive,
     AuthLive,
     BackupLive,
@@ -123,7 +135,10 @@ export function makeApiLayer(options?: ApiLayerOptions) {
   const HandlersLive = Layer.mergeAll(
     SystemHandlersLive,
     AccountsHandlersLive,
+    CategoriesHandlersLive,
+    RulesHandlersLive,
     TransactionsHandlersLive,
+    TransfersHandlersLive,
     AuthHandlersLive,
     SettingsHandlersLive,
     BackupsHandlersLive,
