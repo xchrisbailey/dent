@@ -167,6 +167,48 @@ export const ApplyRulesResult = Schema.Struct({
 });
 export type ApplyRulesResult = typeof ApplyRulesResult.Type;
 
+export const ImportFormat = Schema.Literals(["csv", "ofx"]);
+export type ImportFormat = typeof ImportFormat.Type;
+
+export const CsvColumnMapping = Schema.Struct({
+  dateColumn: Schema.String,
+  merchantColumn: Schema.String,
+  amountColumn: Schema.optional(Schema.String),
+  debitColumn: Schema.optional(Schema.String),
+  creditColumn: Schema.optional(Schema.String),
+  idColumn: Schema.optional(Schema.String),
+  invertSign: Schema.optional(Schema.Boolean),
+});
+export type CsvColumnMapping = typeof CsvColumnMapping.Type;
+
+export const ImportCsvInput = Schema.Struct({
+  content: Schema.String,
+  mapping: CsvColumnMapping,
+});
+export type ImportCsvInput = typeof ImportCsvInput.Type;
+
+export const ImportOfxInput = Schema.Struct({
+  content: Schema.String,
+});
+export type ImportOfxInput = typeof ImportOfxInput.Type;
+
+export const ImportRowError = Schema.Struct({
+  rowNumber: Schema.Int,
+  message: Schema.String,
+});
+export type ImportRowError = typeof ImportRowError.Type;
+
+export const ImportResult = Schema.Struct({
+  accountId: Schema.String,
+  format: ImportFormat,
+  addedCount: Schema.Int,
+  skippedCount: Schema.Int,
+  errorCount: Schema.Int,
+  errors: Schema.Array(ImportRowError),
+  addedTransactions: Schema.Array(Transaction),
+});
+export type ImportResult = typeof ImportResult.Type;
+
 export const HealthResponse = Schema.Struct({
   status: Schema.Literal("ok"),
 });

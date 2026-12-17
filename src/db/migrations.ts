@@ -103,6 +103,16 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
       )`,
     ],
   },
+  {
+    id: 6,
+    name: "006_transaction_import_dedup",
+    statements: [
+      `ALTER TABLE transactions ADD COLUMN provider_tx_id TEXT NULL`,
+      `ALTER TABLE transactions ADD COLUMN import_fingerprint TEXT NULL`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_account_provider_tx ON transactions(account_id, provider_tx_id) WHERE provider_tx_id IS NOT NULL`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_account_fingerprint ON transactions(account_id, import_fingerprint) WHERE import_fingerprint IS NOT NULL`,
+    ],
+  },
 ];
 
 export const runMigrations = Effect.gen(function* () {

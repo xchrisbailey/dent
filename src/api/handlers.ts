@@ -10,6 +10,7 @@ import {
 } from "../services/AuthService.ts";
 import { BackupService } from "../services/BackupService.ts";
 import { CategoryService } from "../services/CategoryService.ts";
+import { ImportService } from "../services/ImportService.ts";
 import { RuleService } from "../services/RuleService.ts";
 import { SettingsService } from "../services/SettingsService.ts";
 import { TransactionService } from "../services/TransactionService.ts";
@@ -344,6 +345,29 @@ export const BackupsHandlersLive = HttpApiBuilder.group(
         Effect.gen(function* () {
           const backups = yield* BackupService;
           return yield* orDieOnSqlError(backups.runBackup());
+        }),
+      ),
+);
+
+export const ImportsHandlersLive = HttpApiBuilder.group(
+  DentApi,
+  "imports",
+  (handlers) =>
+    handlers
+      .handle("importCsv", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const imports = yield* ImportService;
+          return yield* orDieOnSqlError(
+            imports.importCsv(params.accountId, payload),
+          );
+        }),
+      )
+      .handle("importOfx", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const imports = yield* ImportService;
+          return yield* orDieOnSqlError(
+            imports.importOfx(params.accountId, payload),
+          );
         }),
       ),
 );

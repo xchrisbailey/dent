@@ -1,7 +1,13 @@
 import { type Component } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { parseCsvRaw, suggestCsvMapping } from "../domain/importParsers.ts";
 import { formatCentsForInput, parseUsdToCents } from "../domain/money.ts";
-import type { AuthStatus, BackupStatus } from "../domain/schemas.ts";
+import type {
+  AuthStatus,
+  BackupStatus,
+  CsvColumnMapping,
+  ImportFormat,
+} from "../domain/schemas.ts";
 import { isValidIsoMonth } from "../domain/validation.ts";
 import {
   ApplyRulesCmd,
@@ -12,6 +18,8 @@ import {
   CreateTransactionCmd,
   DeleteRuleCmd,
   DentCommandsLive,
+  ImportCsvCmd,
+  ImportOfxCmd,
   LoadAccounts,
   LoadAllTransactions,
   LoadAuthStatus,
@@ -23,6 +31,7 @@ import {
   LoadTransferCandidates,
   LoginWithPasskeyCmd,
   LogoutCmd,
+  ReadImportFileCmd,
   RecategorizeTransactionCmd,
   RegisterPasskeyCmd,
   ReorderRulesCmd,
@@ -37,6 +46,7 @@ import {
 import { initialModel, isLoginRequired, Message, Model } from "./model.ts";
 import { renderAccountsView } from "./views/AccountsView.ts";
 import { renderCategoriesRulesView } from "./views/CategoriesRulesView.ts";
+import { renderImportView } from "./views/ImportView.ts";
 import { renderLoginView, renderSettingsView } from "./views/SettingsView.ts";
 import { resolveDefaultRuleCategoryId } from "./views/shared.ts";
 import { renderSummaryBar } from "./views/SummaryBar.ts";
@@ -102,6 +112,47 @@ function refreshAfterTransactionChange<E, R, L>(
     .run(LoadSpendingSummary.make({ month: step.model.summaryMonth }));
   const txCmds = refreshTransactionsForTab(next.model);
   return txCmds.length > 0 ? next.run(...txCmds) : next;
+}
+
+function inferFormatFromFileName(fileName: string): ImportFormat | null {
+  const lower = fileName.trim().toLowerCase();
+  if (lower.endsWith(".ofx") || lower.endsWith(".qfx")) return "ofx";
+  if (lower.endsWith(".csv")) return "csv";
+  return null;
+}
+
+function buildCsvPreviewState(content: string) {
+  const rows = parseCsvRaw(content);
+  const headers = rows[0] ? [...rows[0]] : [];
+  const previewRows = rows.slice(1, 6).map((r) => [...r]);
+  if (headers.length === 0) {
+    return {
+      importCsvHeaders: [] as string[],
+      importCsvPreviewRows: [] as string[][],
+      importDateColumn: "",
+      importMerchantColumn: "",
+      importAmountMode: "signed" as const,
+      importAmountColumn: "",
+      importDebitColumn: "",
+      importCreditColumn: "",
+      importIdColumn: "",
+    };
+  }
+  const suggested = suggestCsvMapping(headers);
+  const useSplit =
+    suggested.amountColumn === undefined &&
+    (suggested.debitColumn !== undefined || suggested.creditColumn !== undefined);
+  return {
+    importCsvHeaders: headers,
+    importCsvPreviewRows: previewRows,
+    importDateColumn: suggested.dateColumn,
+    importMerchantColumn: suggested.merchantColumn,
+    importAmountMode: useSplit ? ("split" as const) : ("signed" as const),
+    importAmountColumn: suggested.amountColumn ?? "",
+    importDebitColumn: suggested.debitColumn ?? "",
+    importCreditColumn: suggested.creditColumn ?? "",
+    importIdColumn: suggested.idColumn ?? "",
+  };
 }
 
 export const DentApp = Html.component({
@@ -247,6 +298,20 @@ export const DentApp = Html.component({
           selectedAccountId: null,
           backupStatus: null,
           busyPasskey: false,
+          importAccountId: "",
+          importFileName: null,
+          importContent: "",
+          importCsvHeaders: [],
+          importCsvPreviewRows: [],
+          importDateColumn: "",
+          importMerchantColumn: "",
+          importAmountColumn: "",
+          importDebitColumn: "",
+          importCreditColumn: "",
+          importIdColumn: "",
+          importInvertSign: false,
+          importing: false,
+          importResult: null,
           error: null,
           notice: null,
         });
@@ -282,9 +347,16 @@ export const DentApp = Html.component({
           ? currentSelected
           : (accounts[0]?.id ?? null);
 
+        const importAccValid =
+          $.model.importAccountId.length > 0 &&
+          accounts.some((a) => a.id === $.model.importAccountId);
+
         const next = $.evolve({
           accounts,
           selectedAccountId: nextSelected,
+          importAccountId: importAccValid
+            ? $.model.importAccountId
+            : (nextSelected ?? ""),
           loadingAccounts: false,
           loadingTransactions: nextSelected !== null,
         });
@@ -358,6 +430,7 @@ export const DentApp = Html.component({
           loadingRules: false,
           busyPasskey: false,
           busyBackup: false,
+          importing: false,
           error: errMsg,
         }),
 
@@ -396,6 +469,10 @@ export const DentApp = Html.component({
         $.evolve({
           accounts: [...$.model.accounts, account],
           selectedAccountId: account.id,
+          importAccountId:
+            $.model.importAccountId.length > 0
+              ? $.model.importAccountId
+              : account.id,
           transactions: [],
           newAccountName: "",
           newAccountBalance: "0.00",
@@ -845,6 +922,178 @@ export const DentApp = Html.component({
         const refresh = refreshTransactionsForTab(next.model);
         return refresh.length > 0 ? next.run(...refresh) : next;
       },
+
+      UpdatedImportAccountId: ({ value }) =>
+        $.evolve({ importAccountId: value, error: null }),
+
+      UpdatedImportFormat: ({ value }) => {
+        const preview =
+          value === "csv"
+            ? buildCsvPreviewState($.model.importContent)
+            : {
+                importCsvHeaders: [] as string[],
+                importCsvPreviewRows: [] as string[][],
+              };
+        return $.evolve({
+          importFormat: value,
+          ...preview,
+          importResult: null,
+          error: null,
+        });
+      },
+
+      SelectedImportFile: ({ files }) => {
+        const file = files[0];
+        if (!file) return $.model;
+        const inferred = inferFormatFromFileName(file.name);
+        return $.evolve({
+          importFormat: inferred ?? $.model.importFormat,
+          importFileName: file.name,
+          importResult: null,
+          error: null,
+        }).run(ReadImportFileCmd.make({ file }));
+      },
+
+      LoadedImportFile: ({ fileName, content }) => {
+        const inferred = inferFormatFromFileName(fileName);
+        const nextFormat = inferred ?? $.model.importFormat;
+        const preview =
+          nextFormat === "csv"
+            ? buildCsvPreviewState(content)
+            : {
+                importCsvHeaders: [] as string[],
+                importCsvPreviewRows: [] as string[][],
+              };
+        return $.evolve({
+          importFormat: nextFormat,
+          importFileName: fileName,
+          importContent: content,
+          ...preview,
+          importResult: null,
+          error: null,
+        });
+      },
+
+      UpdatedImportContent: ({ value }) => {
+        const trimmedUpper = value.trimStart().toUpperCase();
+        const looksOfx =
+          trimmedUpper.startsWith("OFXHEADER:") ||
+          trimmedUpper.startsWith("<OFX") ||
+          trimmedUpper.includes("<STMTTRN>");
+        const nextFormat =
+          $.model.importContent.trim().length === 0 && looksOfx
+            ? ("ofx" as const)
+            : $.model.importFormat;
+        const preview =
+          nextFormat === "csv"
+            ? buildCsvPreviewState(value)
+            : {
+                importCsvHeaders: [] as string[],
+                importCsvPreviewRows: [] as string[][],
+              };
+        return $.evolve({
+          importFormat: nextFormat,
+          importContent: value,
+          ...preview,
+          importResult: null,
+          error: null,
+        });
+      },
+
+      UpdatedImportDateColumn: ({ value }) =>
+        $.evolve({ importDateColumn: value, error: null }),
+      UpdatedImportMerchantColumn: ({ value }) =>
+        $.evolve({ importMerchantColumn: value, error: null }),
+      UpdatedImportAmountMode: ({ value }) =>
+        $.evolve({ importAmountMode: value, error: null }),
+      UpdatedImportAmountColumn: ({ value }) =>
+        $.evolve({ importAmountColumn: value, error: null }),
+      UpdatedImportDebitColumn: ({ value }) =>
+        $.evolve({ importDebitColumn: value, error: null }),
+      UpdatedImportCreditColumn: ({ value }) =>
+        $.evolve({ importCreditColumn: value, error: null }),
+      UpdatedImportIdColumn: ({ value }) =>
+        $.evolve({ importIdColumn: value, error: null }),
+      ToggledImportInvertSign: () =>
+        $.evolve({
+          importInvertSign: !$.model.importInvertSign,
+          error: null,
+        }),
+
+      SubmittedImport: () => {
+        const accountId =
+          $.model.importAccountId ||
+          $.model.selectedAccountId ||
+          $.model.accounts[0]?.id ||
+          "";
+        if (accountId.length === 0) {
+          return $.evolve({ error: "Select an Account first." });
+        }
+        if ($.model.importContent.trim().length === 0) {
+          return $.evolve({
+            error: "Upload a statement file or paste CSV / OFX content first.",
+          });
+        }
+        if ($.model.importFormat === "ofx") {
+          return $.evolve({ importing: true, error: null, importResult: null }).run(
+            ImportOfxCmd.make({
+              accountId,
+              input: { content: $.model.importContent },
+            }),
+          );
+        }
+        const mapping: CsvColumnMapping = {
+          dateColumn: $.model.importDateColumn,
+          merchantColumn: $.model.importMerchantColumn,
+          ...( $.model.importAmountMode === "signed"
+            ? {
+                amountColumn: $.model.importAmountColumn,
+                invertSign: $.model.importInvertSign,
+              }
+            : {
+                debitColumn: $.model.importDebitColumn,
+                creditColumn: $.model.importCreditColumn,
+              }),
+          ...( $.model.importIdColumn.trim().length > 0
+            ? { idColumn: $.model.importIdColumn.trim() }
+            : {}),
+        };
+        return $.evolve({ importing: true, error: null, importResult: null }).run(
+          ImportCsvCmd.make({
+            accountId,
+            input: { content: $.model.importContent, mapping },
+          }),
+        );
+      },
+
+      CompletedImport: ({ result }) =>
+        $.evolve({
+          importing: false,
+          importResult: result,
+          error: null,
+        }).run(
+          LoadAccounts.make(),
+          LoadAllTransactions.make(buildFilterQuery($.model)),
+          LoadTransferCandidates.make(),
+          LoadSpendingSummary.make({ month: $.model.summaryMonth }),
+        ),
+
+      ClearedImport: () =>
+        $.evolve({
+          importFileName: null,
+          importContent: "",
+          importCsvHeaders: [],
+          importCsvPreviewRows: [],
+          importDateColumn: "",
+          importMerchantColumn: "",
+          importAmountColumn: "",
+          importDebitColumn: "",
+          importCreditColumn: "",
+          importIdColumn: "",
+          importInvertSign: false,
+          importResult: null,
+          error: null,
+        }),
     }),
 
   view: (h, model) => {
@@ -896,6 +1145,11 @@ export const DentApp = Html.component({
                   .on("click", Message.SwitchedTab({ tab: "categories" }))
                   .children("Categories & Rules"),
                 h.button
+                  .class("nav-tab", model.activeTab === "import" && "active")
+                  .attr("type", "button")
+                  .on("click", Message.SwitchedTab({ tab: "import" }))
+                  .children("Import"),
+                h.button
                   .class("nav-tab", model.activeTab === "settings" && "active")
                   .attr("type", "button")
                   .on("click", Message.SwitchedTab({ tab: "settings" }))
@@ -933,7 +1187,9 @@ export const DentApp = Html.component({
                       ? renderAccountsView(h, model)
                       : model.activeTab === "transactions"
                         ? renderTransactionsView(h, model)
-                        : renderCategoriesRulesView(h, model),
+                        : model.activeTab === "import"
+                          ? renderImportView(h, model)
+                          : renderCategoriesRulesView(h, model),
                   ),
             ),
     );

@@ -15,6 +15,9 @@ import type {
   CreateCategoryInput,
   CreateRuleInput,
   CreateTransactionInput,
+  ImportCsvInput,
+  ImportOfxInput,
+  ImportResult,
   PasskeyCredentialInfo,
   RecategorizeTransactionInput,
   RegistrationOptionsResponse,
@@ -119,6 +122,14 @@ export interface ApiClientShape {
   readonly getSpendingSummary: (
     month?: string,
   ) => Effect.Effect<SpendingSummary, Error>;
+  readonly importCsv: (
+    accountId: string,
+    input: ImportCsvInput,
+  ) => Effect.Effect<ImportResult, Error>;
+  readonly importOfx: (
+    accountId: string,
+    input: ImportOfxInput,
+  ) => Effect.Effect<ImportResult, Error>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -309,5 +320,21 @@ export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
           : "";
       return requestJson<SpendingSummary>(`/api/transactions/summary${qs}`);
     },
+    importCsv: (accountId, input) =>
+      requestJson<ImportResult>(
+        `/api/accounts/${encodeURIComponent(accountId)}/import/csv`,
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
+      ),
+    importOfx: (accountId, input) =>
+      requestJson<ImportResult>(
+        `/api/accounts/${encodeURIComponent(accountId)}/import/ofx`,
+        {
+          method: "POST",
+          body: JSON.stringify(input),
+        },
+      ),
   });
 }

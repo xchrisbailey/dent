@@ -81,6 +81,8 @@ function makeStubApiClient(options?: {
         incomeCents: 0,
         transferCount: 0,
       }),
+    importCsv: () => Effect.fail(new Error("Unused")),
+    importOfx: () => Effect.fail(new Error("Unused")),
     getAuthStatus: () => Effect.sync(getAuthStatus),
     startPasskeyRegistration: () =>
       Effect.succeed({
