@@ -14,6 +14,7 @@ import {
 import { BackupService } from "../services/BackupService.ts";
 import { BudgetService } from "../services/BudgetService.ts";
 import { CategoryService } from "../services/CategoryService.ts";
+import { DebtService } from "../services/DebtService.ts";
 import { ImportService } from "../services/ImportService.ts";
 import { RuleService } from "../services/RuleService.ts";
 import {
@@ -30,6 +31,7 @@ import {
   BackupsHandlersLive,
   BudgetsHandlersLive,
   CategoriesHandlersLive,
+  DebtsHandlersLive,
   ImportsHandlersLive,
   RulesHandlersLive,
   SettingsHandlersLive,
@@ -123,9 +125,14 @@ export function makeApiLayer(options?: ApiLayerOptions) {
   );
   const BackupLive = BackupService.layer.pipe(Layer.provideMerge(SettingsLive));
 
+  const AccountLive = AccountService.layer;
   const CategoryLive = CategoryService.layer;
   const RuleLive = RuleService.layer.pipe(Layer.provideMerge(CategoryLive));
   const BudgetLive = BudgetService.layer.pipe(Layer.provideMerge(CategoryLive));
+  const DebtLive = DebtService.layer.pipe(
+    Layer.provideMerge(AccountLive),
+    Layer.provideMerge(BudgetLive),
+  );
   const TransactionLive = TransactionService.layer.pipe(
     Layer.provideMerge(RuleLive),
   );
@@ -133,11 +140,12 @@ export function makeApiLayer(options?: ApiLayerOptions) {
     Layer.provideMerge(RuleLive),
   );
   const ServicesLive = Layer.mergeAll(
-    AccountService.layer,
+    AccountLive,
     TransactionLive,
     ImportLive,
     TransferService.layer,
     BudgetLive,
+    DebtLive,
     SettingsLive,
     AuthLive,
     BackupLive,
@@ -154,6 +162,7 @@ export function makeApiLayer(options?: ApiLayerOptions) {
     BackupsHandlersLive,
     ImportsHandlersLive,
     BudgetsHandlersLive,
+    DebtsHandlersLive,
   );
 
   const ApiRoutesLive = HttpApiBuilder.layer(DentApi).pipe(

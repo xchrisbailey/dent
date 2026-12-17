@@ -4,10 +4,12 @@ import { HtmlFiles } from "effect/ui/html";
 import {
   CreateAccountInput,
   CreateCategoryInput,
+  CreateDebtInput,
   CreateRuleInput,
   CreateTransactionInput,
   ImportCsvInput,
   ImportOfxInput,
+  PayoffStrategy,
   RecategorizeTransactionInput,
   ReorderRulesInput,
   TransactionFilters,
@@ -16,6 +18,7 @@ import {
   UpdateBudgetMonthOverrideInput,
   UpdateBudgetTemplateInput,
   UpdateCategoryInput,
+  UpdateDebtInput,
   UpdateRuleInput,
 } from "../domain/schemas.ts";
 import { ApiClient } from "./ApiClient.ts";
@@ -755,6 +758,97 @@ export class UpdateBudgetMonthOverrideCmd extends Command.Service<UpdateBudgetMo
   );
 }
 
+export class LoadDebts extends Command.Service<LoadDebts>()("dent/LoadDebts", {
+  success: Message,
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return () =>
+        api.listDebts().pipe(
+          Effect.match({
+            onSuccess: (debts) => Message.LoadedDebts({ debts }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class CreateDebtCmd extends Command.Service<CreateDebtCmd>()(
+  "dent/CreateDebt",
+  { args: CreateDebtInput, success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return (input) =>
+        api.createDebt(input).pipe(
+          Effect.match({
+            onSuccess: (debt) => Message.CreatedDebt({ debt }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class UpdateDebtCmd extends Command.Service<UpdateDebtCmd>()(
+  "dent/UpdateDebt",
+  {
+    args: Schema.Struct({
+      id: Schema.String,
+      input: UpdateDebtInput,
+    }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ id, input }) =>
+        api.updateDebt(id, input).pipe(
+          Effect.match({
+            onSuccess: (debt) => Message.UpdatedDebt({ debt }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class LoadPayoffPlan extends Command.Service<LoadPayoffPlan>()(
+  "dent/LoadPayoffPlan",
+  {
+    args: Schema.Struct({
+      strategy: PayoffStrategy,
+      windfallCents: Schema.Int,
+      month: Schema.String,
+    }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ strategy, windfallCents, month }) =>
+        api
+          .getPayoffPlan({
+            strategy,
+            windfallCents,
+            month: month.trim() === "" ? undefined : month,
+          })
+          .pipe(
+            Effect.match({
+              onSuccess: (plan) => Message.LoadedPayoffPlan({ plan }),
+              onFailure: (err) =>
+                Message.FailedRequest({ message: err.message }),
+            }),
+          );
+    }),
+  );
+}
+
 export const DentCommandsLive = Layer.mergeAll(
   LoadAuthStatus.layer,
   LoadBackupStatus.layer,
@@ -791,4 +885,8 @@ export const DentCommandsLive = Layer.mergeAll(
   UpdateBudgetTemplateCmd.layer,
   LoadMonthlyBudget.layer,
   UpdateBudgetMonthOverrideCmd.layer,
+  LoadDebts.layer,
+  CreateDebtCmd.layer,
+  UpdateDebtCmd.layer,
+  LoadPayoffPlan.layer,
 );

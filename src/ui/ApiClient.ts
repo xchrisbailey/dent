@@ -14,13 +14,17 @@ import type {
   ConfirmTransferInput,
   CreateAccountInput,
   CreateCategoryInput,
+  CreateDebtInput,
   CreateRuleInput,
   CreateTransactionInput,
+  Debt,
   ImportCsvInput,
   ImportOfxInput,
   ImportResult,
   MonthlyBudget,
   PasskeyCredentialInfo,
+  PayoffPlan,
+  PayoffStrategy,
   RecategorizeTransactionInput,
   RegistrationOptionsResponse,
   RegistrationVerifyInput,
@@ -36,6 +40,7 @@ import type {
   UpdateBudgetMonthOverrideInput,
   UpdateBudgetTemplateInput,
   UpdateCategoryInput,
+  UpdateDebtInput,
   UpdateRuleInput,
 } from "../domain/schemas.ts";
 
@@ -145,6 +150,18 @@ export interface ApiClientShape {
     month: string,
     input: UpdateBudgetMonthOverrideInput,
   ) => Effect.Effect<MonthlyBudget, Error>;
+  readonly listDebts: () => Effect.Effect<ReadonlyArray<Debt>, Error>;
+  readonly createDebt: (input: CreateDebtInput) => Effect.Effect<Debt, Error>;
+  readonly updateDebt: (
+    id: string,
+    input: UpdateDebtInput,
+  ) => Effect.Effect<Debt, Error>;
+  readonly getPayoffPlan: (query?: {
+    readonly strategy?: PayoffStrategy;
+    readonly windfallCents?: number;
+    readonly month?: string;
+    readonly monthlySurplusCents?: number;
+  }) => Effect.Effect<PayoffPlan, Error>;
 }
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -372,5 +389,33 @@ export class ApiClient extends Context.Service<ApiClient, ApiClientShape>()(
           body: JSON.stringify(input),
         },
       ),
+    listDebts: () => requestJson<ReadonlyArray<Debt>>("/api/debts"),
+    createDebt: (input) =>
+      requestJson<Debt>("/api/debts", {
+        method: "POST",
+        body: JSON.stringify(input),
+      }),
+    updateDebt: (id, input) =>
+      requestJson<Debt>(`/api/debts/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        body: JSON.stringify(input),
+      }),
+    getPayoffPlan: (query) => {
+      const params = new URLSearchParams();
+      if (query?.strategy) params.set("strategy", query.strategy);
+      if (query?.windfallCents !== undefined) {
+        params.set("windfallCents", String(query.windfallCents));
+      }
+      if (query?.month && query.month.trim().length > 0) {
+        params.set("month", query.month.trim());
+      }
+      if (query?.monthlySurplusCents !== undefined) {
+        params.set("monthlySurplusCents", String(query.monthlySurplusCents));
+      }
+      const qs = params.toString();
+      return requestJson<PayoffPlan>(
+        qs.length > 0 ? `/api/payoff/plan?${qs}` : "/api/payoff/plan",
+      );
+    },
   });
 }

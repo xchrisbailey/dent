@@ -240,6 +240,16 @@ export class BudgetService extends Context.Service<
             WHERE substr(date, 1, 7) = ${validMonth}
             ORDER BY date DESC, created_at DESC, rowid DESC
           `;
+          const debtMinRows = yield* sql<{
+            readonly total_minimum_cents: number;
+          }>`
+            SELECT COALESCE(SUM(minimum_payment_cents), 0) AS total_minimum_cents
+            FROM debts
+            WHERE status = 'active'
+          `;
+          const minimumDebtPaymentsCents = Number(
+            debtMinRows[0]?.total_minimum_cents ?? 0,
+          );
 
           return calculateMonthlyBudget({
             month: validMonth,
@@ -253,6 +263,7 @@ export class BudgetService extends Context.Service<
               limitCents: r.limit_cents,
             })),
             transactions: txRows.map(rowToTransaction),
+            minimumDebtPaymentsCents,
           });
         });
 

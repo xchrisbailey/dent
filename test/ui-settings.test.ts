@@ -16,6 +16,7 @@ import {
   type PasskeyBrowserShape,
 } from "../src/ui/PasskeyBrowser.ts";
 import { makeDefaultBudgetApiStub } from "./helpers/budgetApiStub.ts";
+import { makeDefaultDebtApiStub } from "./helpers/debtApiStub.ts";
 
 function makeStubApiClient(options?: {
   passkeyAuthEnabled?: boolean;
@@ -157,6 +158,7 @@ function makeStubApiClient(options?: {
         return run;
       }),
     ...makeDefaultBudgetApiStub(),
+    ...makeDefaultDebtApiStub(),
   };
 
   return { client, navigations };
