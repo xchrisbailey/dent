@@ -7,11 +7,361 @@ import {
 import type {
   Account,
   Debt,
+  DebtDueDateItem,
+  DebtDueDates,
+  DebtProgress,
+  DueDateStatus,
   PayoffPlan,
   PayoffStrategySummary,
 } from "../../domain/schemas.ts";
 import { Message, type Model } from "../model.ts";
 import { formatAccountType } from "./shared.ts";
+
+const SERIES_COLORS = [
+  "#0f766e",
+  "#d97706",
+  "#7c3aed",
+  "#db2777",
+  "#0284c7",
+  "#dc2626",
+] as const;
+
+function dueStatusBadge(status: DueDateStatus): {
+  readonly label: string;
+  readonly className: string;
+} {
+  switch (status) {
+    case "paid":
+      return { label: "Paid", className: "badge-active" };
+    case "due_soon":
+      return { label: "Due soon", className: "badge-warning" };
+    case "overdue":
+      return { label: "Overdue", className: "badge-error" };
+    case "upcoming":
+      return { label: "Upcoming", className: "" };
+  }
+}
+
+function renderDebtProgressCard(
+  h: Html.H<Message>,
+  progress: DebtProgress | null,
+) {
+  if (progress === null) {
+    return "";
+  }
+
+  const paidDownCents = Math.max(
+    0,
+    progress.peakTotalBalanceCents - progress.currentTotalBalanceCents,
+  );
+  const { series } = progress;
+
+  const width = 640;
+  const height = 220;
+  const padLeft = 72;
+  const padRight = 20;
+  const padTop = 18;
+  const padBottom = 34;
+  const plotWidth = width - padLeft - padRight;
+  const plotHeight = height - padTop - padBottom;
+
+  const maxBalanceCents = Math.max(
+    100,
+    progress.peakTotalBalanceCents,
+    ...series.map((p) => p.totalBalanceCents),
+  );
+  const xForIndex = (idx: number, count: number): number =>
+    count <= 1
+      ? padLeft + plotWidth / 2
+      : padLeft + (idx / (count - 1)) * plotWidth;
+  const yForBalance = (cents: number): number =>
+    padTop + plotHeight - (cents / maxBalanceCents) * plotHeight;
+
+  const totalPoints = series
+    .map(
+      (point, idx) =>
+        `${xForIndex(idx, series.length).toFixed(1)},${yForBalance(point.totalBalanceCents).toFixed(1)}`,
+    )
+    .join(" ");
+
+  const perDebtLines = progress.debts.map((debtSummary, debtIdx) => {
+    const color = SERIES_COLORS[debtIdx % SERIES_COLORS.length]!;
+    const coords = series.flatMap((point, idx) => {
+      const match = point.debts.find((d) => d.debtId === debtSummary.debtId);
+      if (!match) return [];
+      return [
+        {
+          x: xForIndex(idx, series.length),
+          y: yForBalance(match.balanceCents),
+        },
+      ];
+    });
+    return { debtSummary, color, coords };
+  });
+
+  const yTicks = [maxBalanceCents, Math.round(maxBalanceCents / 2), 0];
+
+  return h.section.class("card").children(
+    h.div.class("panel-head").children(
+      h.div.children(
+        h.h2.children("Debt Progress Over Time"),
+        h.p
+          .class("muted")
+          .children("Append-only historical balance snapshots across all Debts"),
+      ),
+      h.div.class("progress-summary-pills").children(
+        h.div.class("progress-pill").children(
+          h.span.class("summary-label").children("Peak Total"),
+          h.span
+            .class("amount")
+            .children(formatCents(progress.peakTotalBalanceCents)),
+        ),
+        h.div.class("progress-pill").children(
+          h.span.class("summary-label").children("Current Total"),
+          h.span
+            .class("amount")
+            .children(formatCents(progress.currentTotalBalanceCents)),
+        ),
+        h.div.class("progress-pill").children(
+          h.span.class("summary-label").children("Paid Down"),
+          h.span.class("amount positive").children(formatCents(paidDownCents)),
+        ),
+      ),
+    ),
+
+    series.length === 0
+      ? h.p
+          .class("muted")
+          .children(
+            "No balance snapshots yet. Add or update a Debt to track progress over time.",
+          )
+      : h.div.class("progress-chart-wrap").children(
+          h.svg
+            .class("debt-progress-svg")
+            .attrs({
+              role: "img",
+              "aria-label": "Debt progress over time chart",
+              viewBox: `0 0 ${width} ${height}`,
+            })
+            .children(
+              ...yTicks.map((tick) => {
+                const y = yForBalance(tick);
+                return h.g.children(
+                  h.line.attrs({
+                    x1: String(padLeft),
+                    y1: y.toFixed(1),
+                    x2: String(width - padRight),
+                    y2: y.toFixed(1),
+                    class: "progress-grid-line",
+                  }),
+                  h.svgText
+                    .attrs({
+                      x: String(padLeft - 8),
+                      y: (y + 4).toFixed(1),
+                      "text-anchor": "end",
+                      class: "progress-axis-label",
+                    })
+                    .children(formatCents(tick)),
+                );
+              }),
+              ...perDebtLines.map(({ debtSummary, color, coords }) =>
+                coords.length >= 2
+                  ? h.polyline.attrs({
+                      fill: "none",
+                      stroke: color,
+                      "stroke-width": "2",
+                      "stroke-dasharray":
+                        debtSummary.status === "paid_off" ? "4 3" : "none",
+                      points: coords
+                        .map((c) => `${c.x.toFixed(1)},${c.y.toFixed(1)}`)
+                        .join(" "),
+                    })
+                  : coords.length === 1
+                    ? h.circle.attrs({
+                        cx: coords[0]!.x.toFixed(1),
+                        cy: coords[0]!.y.toFixed(1),
+                        r: "3.5",
+                        fill: color,
+                      })
+                    : "",
+              ),
+              series.length >= 2
+                ? h.polyline.attrs({
+                    fill: "none",
+                    class: "progress-line-total",
+                    "stroke-width": "3",
+                    points: totalPoints,
+                  })
+                : "",
+              ...series.map((point, idx) =>
+                h.circle.attrs({
+                  cx: xForIndex(idx, series.length).toFixed(1),
+                  cy: yForBalance(point.totalBalanceCents).toFixed(1),
+                  r: "4",
+                  class: "progress-point-total",
+                }),
+              ),
+              h.svgText
+                .attrs({
+                  x: String(padLeft),
+                  y: String(height - 8),
+                  "text-anchor": "start",
+                  class: "progress-axis-label",
+                })
+                .children(series[0]!.recordedAt.slice(0, 10)),
+              series.length > 1
+                ? h.svgText
+                    .attrs({
+                      x: String(width - padRight),
+                      y: String(height - 8),
+                      "text-anchor": "end",
+                      class: "progress-axis-label",
+                    })
+                    .children(series[series.length - 1]!.recordedAt.slice(0, 10))
+                : "",
+            ),
+
+          h.ul.class("progress-legend").children(
+            ...perDebtLines.map(({ debtSummary, color }) =>
+              h.li.class("progress-legend-item").children(
+                h.div.class("progress-legend-title").children(
+                  h.span
+                    .class("legend-swatch")
+                    .style({ backgroundColor: color }),
+                  h.span.class("item-name").children(debtSummary.debtName),
+                  debtSummary.status === "paid_off"
+                    ? h.span.class("badge badge-active").children("Paid off")
+                    : "",
+                ),
+                h.div.class("progress-legend-metrics").children(
+                  h.span
+                    .class("muted")
+                    .children(
+                      `Start ${formatCents(debtSummary.startingBalanceCents)}`,
+                    ),
+                  h.span
+                    .class("amount")
+                    .children(
+                      `Now ${formatCents(debtSummary.currentBalanceCents)}`,
+                    ),
+                  h.span
+                    .class("muted")
+                    .children(
+                      `${debtSummary.snapshots.length} ${debtSummary.snapshots.length === 1 ? "snapshot" : "snapshots"}`,
+                    ),
+                ),
+              ),
+            ),
+          ),
+        ),
+  );
+}
+
+function renderDueDatesCard(
+  h: Html.H<Message>,
+  model: Model,
+  dueDates: DebtDueDates | null,
+) {
+  if (dueDates === null) {
+    return "";
+  }
+
+  return h.section.class("card").children(
+    h.div.class("panel-head").children(
+      h.div.children(
+        h.h2.children("Upcoming Due Dates"),
+        h.p
+          .class("muted")
+          .children(`Month ${dueDates.month} · As of ${dueDates.asOfDate}`),
+      ),
+      h.div.class("summary-filter").children(
+        h.label.attr("for", "debt-due-month").children("Reminder month"),
+        h.input
+          .attrs({
+            id: "debt-due-month",
+            type: "month",
+            placeholder: dueDates.month,
+            "aria-label": "Due dates month",
+          })
+          .value(model.dueDatesMonth)
+          .on("input", ({ value }) => Message.UpdatedDueDatesMonth({ value })),
+      ),
+    ),
+
+    dueDates.items.length === 0
+      ? h.p
+          .class("muted")
+          .children("No active Debts with upcoming due dates.")
+      : h.ul.class("due-dates-list").children(
+          ...dueDates.items.map((item) => {
+            const badge = dueStatusBadge(item.status);
+            return h.li.class("due-date-row").children(
+              h.div.class("due-date-main").children(
+                h.div.class("debt-card-title").children(
+                  h.span.class("item-name").children(item.debtName),
+                  h.span
+                    .class("badge", badge.className)
+                    .children(badge.label),
+                  item.paidSource === "transfer"
+                    ? h.span
+                        .class("badge badge-override")
+                        .children("Auto-cleared via Transfer")
+                    : item.paidSource === "manual"
+                      ? h.span.class("badge").children("Marked paid")
+                      : "",
+                ),
+                h.div.class("debt-card-meta").children(
+                  h.span.children(`Due ${item.dueDate}`),
+                  h.span.children(
+                    `Min: ${formatCents(item.minimumPaymentCents)}`,
+                  ),
+                  item.transferPaidCents > 0
+                    ? h.span.children(
+                        `Transfers: ${formatCents(item.transferPaidCents)}`,
+                      )
+                    : "",
+                ),
+              ),
+              h.div.class("row-actions").children(
+                item.paidSource === "transfer"
+                  ? h.span
+                      .class("muted")
+                      .children(
+                        `Paid via Transfer (${formatCents(item.transferPaidCents)})`,
+                      )
+                  : item.paidSource === "manual"
+                    ? h.button
+                        .class("btn btn-ghost btn-sm")
+                        .attrs({
+                          type: "button",
+                          "aria-label": `Unmark ${item.debtName} paid`,
+                        })
+                        .on("click", () =>
+                          Message.ClickedUnmarkDebtPaid({
+                            debtId: item.debtId,
+                            month: dueDates.month,
+                          }),
+                        )
+                        .children("Unmark paid")
+                    : h.button
+                        .class("btn btn-primary btn-sm")
+                        .attrs({
+                          type: "button",
+                          "aria-label": `Mark ${item.debtName} paid`,
+                        })
+                        .on("click", () =>
+                          Message.ClickedMarkDebtPaid({
+                            debtId: item.debtId,
+                            month: dueDates.month,
+                          }),
+                        )
+                        .children("Mark paid"),
+              ),
+            );
+          }),
+        ),
+  );
+}
 
 function renderStrategySummaryBox(
   h: Html.H<Message>,
@@ -266,11 +616,26 @@ function renderAccountLinkSelect(
   );
 }
 
+function renderDebtLinkBadge(
+  h: Html.H<Message>,
+  debt: Debt,
+  accountById: ReadonlyMap<string, Account>,
+) {
+  const linkedAccount =
+    debt.accountId !== null ? accountById.get(debt.accountId) : undefined;
+  return linkedAccount
+    ? h.span
+        .class("badge badge-override")
+        .children(`Linked: ${linkedAccount.name}`)
+    : h.span.class("badge").children("Standalone");
+}
+
 function renderDebtRow(
   h: Html.H<Message>,
   model: Model,
   debt: Debt,
   accountById: ReadonlyMap<string, Account>,
+  dueDateByDebtId: ReadonlyMap<string, DebtDueDateItem>,
 ) {
   const isEditing = model.editingDebtId === debt.id;
   if (isEditing) {
@@ -389,21 +754,20 @@ function renderDebtRow(
     );
   }
 
-  const linkedAccount =
-    debt.accountId !== null ? accountById.get(debt.accountId) : undefined;
+  const dueItem = dueDateByDebtId.get(debt.id);
+  const dueBadge = dueItem ? dueStatusBadge(dueItem.status) : null;
 
   return h.li.class("debt-card").children(
     h.div.class("debt-card-main").children(
       h.div.class("debt-card-title").children(
         h.span.class("item-name").children(debt.name),
-        linkedAccount
+        renderDebtLinkBadge(h, debt, accountById),
+        h.span.class("badge").children("Active"),
+        dueBadge
           ? h.span
-              .class("badge badge-override")
-              .children(`Linked: ${linkedAccount.name}`)
-          : h.span.class("badge").children("Standalone"),
-        h.span
-          .class("badge", debt.status === "paid_off" ? "badge-active" : "")
-          .children(debt.status === "paid_off" ? "Paid off" : "Active"),
+              .class("badge", dueBadge.className)
+              .children(dueBadge.label)
+          : "",
       ),
       h.div.class("debt-card-meta").children(
         h.span.children(`${formatBps(debt.aprBps)} APR`),
@@ -424,18 +788,105 @@ function renderDebtRow(
           })
           .on("click", () => Message.StartedEditDebt({ debt }))
           .children("Edit"),
-        h.button
-          .class("btn btn-ghost btn-sm")
-          .attrs({
-            type: "button",
-            "aria-label":
-              debt.status === "active"
-                ? `Mark ${debt.name} paid off`
-                : `Reactivate ${debt.name}`,
-          })
-          .on("click", () => Message.ToggledDebtStatus({ debt }))
-          .children(debt.status === "active" ? "Mark Paid Off" : "Reactivate"),
+        debt.balanceCents === 0
+          ? h.button
+              .class("btn btn-primary btn-sm")
+              .attrs({
+                type: "button",
+                "aria-label": `Archive ${debt.name}`,
+              })
+              .on("click", () => Message.ClickedArchiveDebt({ debt }))
+              .children("Archive")
+          : h.button
+              .class("btn btn-ghost btn-sm")
+              .attrs({
+                type: "button",
+                "aria-label": `Mark ${debt.name} paid off`,
+              })
+              .on("click", () => Message.ToggledDebtStatus({ debt }))
+              .children("Mark Paid Off"),
       ),
+    ),
+  );
+}
+
+function renderMilestonesCard(
+  h: Html.H<Message>,
+  model: Model,
+  accountById: ReadonlyMap<string, Account>,
+) {
+  const paidOffDebts = model.debts
+    .filter((d) => d.status === "paid_off")
+    .sort(
+      (a, b) =>
+        (b.paidOffAt ?? "").localeCompare(a.paidOffAt ?? "") ||
+        b.createdAt.localeCompare(a.createdAt),
+    );
+  if (paidOffDebts.length === 0) {
+    return "";
+  }
+
+  const progressByDebtId = new Map(
+    (model.debtProgress?.debts ?? []).map((d) => [d.debtId, d]),
+  );
+
+  return h.section.class("card").children(
+    h.div.class("panel-head").children(
+      h.div.children(
+        h.h2.children("Archived / Paid-off Milestones"),
+        h.p
+          .class("muted")
+          .children(
+            "Completed Debts removed from active Payoff Plan with snapshot history preserved",
+          ),
+      ),
+    ),
+    h.ul.class("debt-list").children(
+      ...paidOffDebts.map((debt) => {
+        const progressSummary = progressByDebtId.get(debt.id);
+        const snapshotCount = progressSummary?.snapshots.length ?? 0;
+        const paidOffDate = debt.paidOffAt
+          ? debt.paidOffAt.slice(0, 10)
+          : "Completed";
+
+        return h.li.class("debt-card milestone-card").children(
+          h.div.class("debt-card-main").children(
+            h.div.class("debt-card-title").children(
+              h.span.class("item-name").children(debt.name),
+              h.span.class("badge badge-active").children("Paid off"),
+              renderDebtLinkBadge(h, debt, accountById),
+            ),
+            h.div.class("debt-card-meta").children(
+              h.span.children(`Paid off ${paidOffDate}`),
+              progressSummary
+                ? h.span.children(
+                    `Started at ${formatCents(progressSummary.startingBalanceCents)}`,
+                  )
+                : "",
+              snapshotCount > 0
+                ? h.span.children(
+                    `${snapshotCount} ${snapshotCount === 1 ? "snapshot" : "snapshots"}`,
+                  )
+                : "",
+            ),
+          ),
+          h.div.class("debt-card-side").children(
+            h.span
+              .class("amount debt-balance positive")
+              .children(formatCents(debt.balanceCents)),
+            h.div.class("row-actions").children(
+              h.button
+                .class("btn btn-ghost btn-sm")
+                .attrs({
+                  type: "button",
+                  "aria-label": `Reactivate ${debt.name}`,
+                })
+                .on("click", () => Message.ToggledDebtStatus({ debt }))
+                .children("Reactivate"),
+            ),
+          ),
+        );
+      }),
     ),
   );
 }
@@ -444,24 +895,28 @@ function renderDebtsListAndFormCard(
   h: Html.H<Message>,
   model: Model,
   accountById: ReadonlyMap<string, Account>,
+  dueDateByDebtId: ReadonlyMap<string, DebtDueDateItem>,
 ) {
   const selectedLinked =
     model.newDebtAccountId !== ""
       ? accountById.get(model.newDebtAccountId)
       : undefined;
+  const activeDebts = model.debts.filter((d) => d.status === "active");
 
   return h.section.class("card").children(
     h.div.class("panel-head").children(h.h2.children("Debts")),
 
-    model.debts.length === 0
+    activeDebts.length === 0
       ? h.p
           .class("muted")
           .children(
-            "No Debts tracked yet. Add a standalone or Account-linked Debt below.",
+            model.debts.length === 0
+              ? "No Debts tracked yet. Add a standalone or Account-linked Debt below."
+              : "No active Debts remaining. See Archived / Paid-off Milestones below.",
           )
       : h.ul.class("debt-list").children(
-          ...model.debts.map((debt) =>
-            renderDebtRow(h, model, debt, accountById),
+          ...activeDebts.map((debt) =>
+            renderDebtRow(h, model, debt, accountById, dueDateByDebtId),
           ),
         ),
 
@@ -641,14 +1096,20 @@ export function renderDebtsView(h: Html.H<Message>, model: Model) {
   }
 
   const accountById = new Map(model.accounts.map((a) => [a.id, a]));
+  const dueDateByDebtId = new Map(
+    (model.debtDueDates?.items ?? []).map((item) => [item.debtId, item]),
+  );
   const plan = model.payoffPlan;
 
   return h.div.class("debts-view").children(
     renderPayoffHeroCard(h, model, plan),
+    renderDueDatesCard(h, model, model.debtDueDates),
+    renderDebtProgressCard(h, model.debtProgress),
     renderComparisonCard(h, plan),
     h.div.class("dent-grid").children(
-      renderDebtsListAndFormCard(h, model, accountById),
+      renderDebtsListAndFormCard(h, model, accountById, dueDateByDebtId),
       renderScheduleCard(h, plan),
     ),
+    renderMilestonesCard(h, model, accountById),
   );
 }

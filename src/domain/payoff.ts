@@ -1,6 +1,16 @@
 import { formatCents } from "./money.ts";
 import type {
   AccountType,
+  Debt,
+  DebtBalanceSnapshot,
+  DebtDueDateItem,
+  DebtDueDatePaymentSource,
+  DebtMilestone,
+  DebtProgress,
+  DebtProgressDebtPoint,
+  DebtProgressPoint,
+  DebtProgressSeriesDebt,
+  DueDateStatus,
   PayoffComparison,
   PayoffDebtAllocation,
   PayoffMonthEntry,
@@ -416,5 +426,206 @@ export function calculatePayoffPlan(
     monthlySchedule: selected.monthlySchedule,
     warnings: selected.warnings,
     comparison,
+  };
+}
+
+/**
+ * Aggregates historical Debt balance snapshots into a time-ordered total-debt
+ * series, per-Debt histories, and paid-off milestones.
+ */
+export function buildDebtProgress(
+  debts: ReadonlyArray<Debt>,
+  snapshots: ReadonlyArray<DebtBalanceSnapshot>,
+): DebtProgress {
+  const orderedSnapshots = [...snapshots].sort((a, b) =>
+    a.recordedAt.localeCompare(b.recordedAt),
+  );
+  const debtById = new Map(debts.map((d) => [d.id, d]));
+  const snapshotsByDebt = new Map<string, DebtBalanceSnapshot[]>();
+  for (const debt of debts) {
+    snapshotsByDebt.set(debt.id, []);
+  }
+  for (const snap of orderedSnapshots) {
+    const list = snapshotsByDebt.get(snap.debtId);
+    if (list) {
+      list.push(snap);
+    }
+  }
+
+  const series: DebtProgressPoint[] = [];
+  const latestByDebt = new Map<string, number>();
+
+  let i = 0;
+  while (i < orderedSnapshots.length) {
+    const recordedAt = orderedSnapshots[i]!.recordedAt;
+    while (
+      i < orderedSnapshots.length &&
+      orderedSnapshots[i]!.recordedAt === recordedAt
+    ) {
+      const snap = orderedSnapshots[i]!;
+      if (debtById.has(snap.debtId)) {
+        latestByDebt.set(snap.debtId, snap.balanceCents);
+      }
+      i += 1;
+    }
+
+    const pointDebts: DebtProgressDebtPoint[] = [];
+    let totalBalanceCents = 0;
+    for (const debt of debts) {
+      const bal = latestByDebt.get(debt.id);
+      if (bal === undefined) continue;
+      totalBalanceCents += bal;
+      pointDebts.push({
+        debtId: debt.id,
+        debtName: debt.name,
+        balanceCents: bal,
+      });
+    }
+
+    series.push({
+      recordedAt,
+      totalBalanceCents,
+      debts: pointDebts,
+    });
+  }
+
+  const debtSummaries: DebtProgressSeriesDebt[] = debts.map((debt) => {
+    const debtSnapshots = snapshotsByDebt.get(debt.id) ?? [];
+    const startingBalanceCents =
+      debtSnapshots[0]?.balanceCents ?? debt.balanceCents;
+    const paidDownCents = Math.max(0, startingBalanceCents - debt.balanceCents);
+    return {
+      debtId: debt.id,
+      debtName: debt.name,
+      status: debt.status,
+      paidOffAt: debt.paidOffAt,
+      startingBalanceCents,
+      currentBalanceCents: debt.balanceCents,
+      paidDownCents,
+      snapshots: debtSnapshots,
+    };
+  });
+  const startingByDebtId = new Map(
+    debtSummaries.map((s) => [s.debtId, s.startingBalanceCents]),
+  );
+
+  const milestones: DebtMilestone[] = debts
+    .filter(
+      (d): d is Debt & { readonly paidOffAt: string } =>
+        d.status === "paid_off" && d.paidOffAt !== null,
+    )
+    .map((d) => ({
+      debtId: d.id,
+      debtName: d.name,
+      startingBalanceCents: startingByDebtId.get(d.id) ?? d.balanceCents,
+      paidOffAt: d.paidOffAt,
+      createdAt: d.createdAt,
+    }))
+    .sort(
+      (a, b) =>
+        b.paidOffAt.localeCompare(a.paidOffAt) ||
+        b.createdAt.localeCompare(a.createdAt),
+    );
+
+  const currentTotalBalanceCents = debts
+    .filter((d) => d.status === "active")
+    .reduce((sum, d) => sum + d.balanceCents, 0);
+  const peakTotalBalanceCents = series.reduce(
+    (max, p) => Math.max(max, p.totalBalanceCents),
+    currentTotalBalanceCents,
+  );
+
+  return {
+    currentTotalBalanceCents,
+    peakTotalBalanceCents,
+    series,
+    debts: debtSummaries,
+    milestones,
+  };
+}
+
+/**
+ * Clamps a Debt's nominal `dueDay` (1..31) to the last calendar day of `month` (`YYYY-MM`).
+ */
+export function clampDueDayToMonth(dueDay: number, month: string): number {
+  const [yearStr, monthStr] = month.split("-");
+  const year = Number(yearStr);
+  const monthNum = Number(monthStr);
+  const daysInMonth = new Date(Date.UTC(year, monthNum, 0)).getUTCDate();
+  return Math.min(dueDay, daysInMonth);
+}
+
+function isoDateToUtcDays(isoDate: string): number {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  return Date.UTC(y!, m! - 1, d!) / 86_400_000;
+}
+
+/**
+ * Computes due-date reminder status for an active Debt in `targetMonth` relative
+ * to the current UTC date (`currentMonth` + `currentDay`), including cross-month
+ * `due_soon` windows (0..5 days before due date).
+ */
+export function computeDueDateStatus(params: {
+  readonly targetMonth: string;
+  readonly currentMonth: string;
+  readonly currentDay: number;
+  readonly effectiveDueDay: number;
+  readonly isPaid: boolean;
+}): DueDateStatus {
+  if (params.isPaid) return "paid";
+  const dueDate = `${params.targetMonth}-${String(params.effectiveDueDay).padStart(2, "0")}`;
+  const asOfDate = `${params.currentMonth}-${String(params.currentDay).padStart(2, "0")}`;
+  const daysUntilDue = isoDateToUtcDays(dueDate) - isoDateToUtcDays(asOfDate);
+  if (daysUntilDue < 0) return "overdue";
+  if (daysUntilDue <= 5) return "due_soon";
+  return "upcoming";
+}
+
+/**
+ * Builds a `DebtDueDateItem` for an active Debt in `targetMonth`.
+ */
+export function buildDebtDueDateItem(params: {
+  readonly debt: Debt;
+  readonly targetMonth: string;
+  readonly currentMonth: string;
+  readonly currentDay: number;
+  readonly transferPaidCents: number;
+  readonly markedPaidAt: string | null;
+}): DebtDueDateItem {
+  const { debt, targetMonth, currentMonth, currentDay, transferPaidCents, markedPaidAt } =
+    params;
+  const effectiveDueDay = clampDueDayToMonth(debt.dueDay, targetMonth);
+  const dueDate = `${targetMonth}-${String(effectiveDueDay).padStart(2, "0")}`;
+  const isTransferPaid =
+    debt.accountId !== null &&
+    transferPaidCents > 0 &&
+    transferPaidCents >= debt.minimumPaymentCents;
+  const isManualPaid = markedPaidAt !== null;
+  const paidSource: DebtDueDatePaymentSource | null = isTransferPaid
+    ? "transfer"
+    : isManualPaid
+      ? "manual"
+      : null;
+  const status = computeDueDateStatus({
+    targetMonth,
+    currentMonth,
+    currentDay,
+    effectiveDueDay,
+    isPaid: isTransferPaid || isManualPaid,
+  });
+
+  return {
+    debtId: debt.id,
+    debtName: debt.name,
+    accountId: debt.accountId,
+    balanceCents: debt.balanceCents,
+    minimumPaymentCents: debt.minimumPaymentCents,
+    dueDay: debt.dueDay,
+    effectiveDueDay,
+    dueDate,
+    status,
+    paidSource,
+    transferPaidCents,
+    markedPaidAt,
   };
 }

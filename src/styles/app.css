@@ -1096,3 +1096,110 @@ body {
   justify-content: space-between;
   gap: 8px;
 }
+
+.badge-warning {
+  border-color: #d97706;
+  color: #b45309;
+  background: #fef3c7;
+}
+
+.progress-summary-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.progress-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.progress-chart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.debt-progress-svg {
+  width: 100%;
+  height: auto;
+  max-height: 240px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.progress-grid-line {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.progress-axis-label {
+  fill: var(--text-muted);
+  font-size: 11px;
+  font-family: inherit;
+}
+
+.progress-line-total {
+  stroke: var(--accent);
+}
+
+.progress-point-total {
+  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 1.5;
+}
+
+.progress-legend,
+.due-dates-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.progress-legend-item,
+.due-date-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.progress-legend-title,
+.progress-legend-metrics,
+.due-date-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.due-date-main {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+}
+
+.milestone-card {
+  background: var(--surface-muted);
+}

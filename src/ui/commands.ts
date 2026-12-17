@@ -849,6 +849,102 @@ export class LoadPayoffPlan extends Command.Service<LoadPayoffPlan>()(
   );
 }
 
+export class LoadDebtProgress extends Command.Service<LoadDebtProgress>()(
+  "dent/LoadDebtProgress",
+  { success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return () =>
+        api.getDebtProgress().pipe(
+          Effect.match({
+            onSuccess: (progress) => Message.LoadedDebtProgress({ progress }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class LoadDebtDueDates extends Command.Service<LoadDebtDueDates>()(
+  "dent/LoadDebtDueDates",
+  { args: { month: Schema.String }, success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ month }) =>
+        api.getDebtDueDates(month.trim() === "" ? undefined : month).pipe(
+          Effect.match({
+            onSuccess: (dueDates) => Message.LoadedDebtDueDates({ dueDates }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class ArchiveDebtCmd extends Command.Service<ArchiveDebtCmd>()(
+  "dent/ArchiveDebt",
+  { args: { id: Schema.String }, success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ id }) =>
+        api.archiveDebt(id).pipe(
+          Effect.match({
+            onSuccess: (debt) => Message.ArchivedDebt({ debt }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class MarkDebtPaidCmd extends Command.Service<MarkDebtPaidCmd>()(
+  "dent/MarkDebtPaid",
+  {
+    args: Schema.Struct({ id: Schema.String, month: Schema.String }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ id, month }) =>
+        api.markDebtPaid(id, month.trim() === "" ? undefined : month).pipe(
+          Effect.match({
+            onSuccess: (item) => Message.UpdatedDebtDueDateItem({ item }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class UnmarkDebtPaidCmd extends Command.Service<UnmarkDebtPaidCmd>()(
+  "dent/UnmarkDebtPaid",
+  {
+    args: Schema.Struct({ id: Schema.String, month: Schema.String }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ id, month }) =>
+        api.unmarkDebtPaid(id, month.trim() === "" ? undefined : month).pipe(
+          Effect.match({
+            onSuccess: (item) => Message.UpdatedDebtDueDateItem({ item }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
 export const DentCommandsLive = Layer.mergeAll(
   LoadAuthStatus.layer,
   LoadBackupStatus.layer,
@@ -889,4 +985,9 @@ export const DentCommandsLive = Layer.mergeAll(
   CreateDebtCmd.layer,
   UpdateDebtCmd.layer,
   LoadPayoffPlan.layer,
+  LoadDebtProgress.layer,
+  LoadDebtDueDates.layer,
+  ArchiveDebtCmd.layer,
+  MarkDebtPaidCmd.layer,
+  UnmarkDebtPaidCmd.layer,
 );

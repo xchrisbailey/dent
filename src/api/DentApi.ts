@@ -28,13 +28,17 @@ import {
   CreateTransactionInput,
   Debt,
   DebtAccountAlreadyLinkedError,
+  DebtDueDateItem,
+  DebtDueDates,
   DebtNotFoundError,
+  DebtProgress,
   DuplicateCategoryError,
   HealthResponse,
   ImportCsvInput,
   ImportOfxInput,
   ImportResult,
   InvalidTransferError,
+  MarkDebtPaidInput,
   MonthlyBudget,
   PasskeyCredentialInfo,
   PayoffPlan,
@@ -379,6 +383,18 @@ export const DebtsGroup = HttpApiGroup.make("debts")
     }),
   )
   .add(
+    HttpApiEndpoint.get("progress", "/debts/progress", {
+      success: DebtProgress,
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("dueDates", "/debts/due-dates", {
+      query: { month: Schema.optional(Schema.String) },
+      success: DebtDueDates,
+      error: ApiValidationError,
+    }),
+  )
+  .add(
     HttpApiEndpoint.post("create", "/debts", {
       payload: CreateDebtInput,
       success: Debt.pipe(HttpApiSchema.status(201)),
@@ -400,6 +416,31 @@ export const DebtsGroup = HttpApiGroup.make("debts")
         ApiDebtAccountAlreadyLinkedError,
         ApiValidationError,
       ],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("archive", "/debts/:id/archive", {
+      params: { id: Schema.String },
+      success: Debt,
+      error: [ApiDebtNotFoundError, ApiValidationError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("markPaid", "/debts/:id/mark-paid", {
+      params: { id: Schema.String },
+      query: { month: Schema.optional(Schema.String) },
+      payload: [MarkDebtPaidInput, Schema.Null],
+      success: DebtDueDateItem,
+      error: [ApiDebtNotFoundError, ApiValidationError],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.delete("unmarkPaid", "/debts/:id/mark-paid", {
+      params: { id: Schema.String },
+      query: { month: Schema.optional(Schema.String) },
+      payload: [MarkDebtPaidInput, Schema.Null],
+      success: DebtDueDateItem,
+      error: [ApiDebtNotFoundError, ApiValidationError],
     }),
   )
   .add(

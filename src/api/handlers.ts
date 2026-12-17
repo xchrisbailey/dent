@@ -418,6 +418,18 @@ export const DebtsHandlersLive = HttpApiBuilder.group(
           return yield* orDieOnSqlError(debts.list());
         }),
       )
+      .handle("progress", () =>
+        Effect.gen(function* () {
+          const debts = yield* DebtService;
+          return yield* orDieOnSqlError(debts.getProgress());
+        }),
+      )
+      .handle("dueDates", ({ query }) =>
+        Effect.gen(function* () {
+          const debts = yield* DebtService;
+          return yield* orDieOnSqlError(debts.getDueDates(query.month));
+        }),
+      )
       .handle("create", ({ payload }) =>
         Effect.gen(function* () {
           const debts = yield* DebtService;
@@ -428,6 +440,28 @@ export const DebtsHandlersLive = HttpApiBuilder.group(
         Effect.gen(function* () {
           const debts = yield* DebtService;
           return yield* orDieOnSqlError(debts.update(params.id, payload));
+        }),
+      )
+      .handle("archive", ({ params }) =>
+        Effect.gen(function* () {
+          const debts = yield* DebtService;
+          return yield* orDieOnSqlError(debts.archive(params.id));
+        }),
+      )
+      .handle("markPaid", ({ params, query, payload }) =>
+        Effect.gen(function* () {
+          const debts = yield* DebtService;
+          return yield* orDieOnSqlError(
+            debts.markPaid(params.id, payload?.month ?? query.month),
+          );
+        }),
+      )
+      .handle("unmarkPaid", ({ params, query, payload }) =>
+        Effect.gen(function* () {
+          const debts = yield* DebtService;
+          return yield* orDieOnSqlError(
+            debts.unmarkPaid(params.id, payload?.month ?? query.month),
+          );
         }),
       )
       .handle("payoffPlan", ({ query }) =>

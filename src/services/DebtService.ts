@@ -2,6 +2,8 @@ import { Clock, Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
 import {
+  buildDebtDueDateItem,
+  buildDebtProgress,
   calculatePayoffPlan,
   deriveOwedPrincipalCents,
   isLiabilityAccountType,
@@ -11,7 +13,11 @@ import {
   type CreateDebtInput,
   type Debt,
   DebtAccountAlreadyLinkedError,
+  type DebtBalanceSnapshot,
+  type DebtDueDateItem,
+  type DebtDueDates,
   DebtNotFoundError,
+  type DebtProgress,
   type DebtStatus,
   type PayoffPlan,
   type PayoffStrategy,
@@ -27,6 +33,7 @@ import {
 } from "../domain/validation.ts";
 import { AccountService } from "./AccountService.ts";
 import { BudgetService } from "./BudgetService.ts";
+import { recordDebtSnapshotWithSql } from "./debtSync.ts";
 
 interface DebtRow {
   readonly id: string;
@@ -100,6 +107,30 @@ export class DebtService extends Context.Service<
     readonly getPayoffPlan: (
       query?: PayoffPlanQuery,
     ) => Effect.Effect<PayoffPlan, ValidationError | SqlError>;
+    readonly getProgress: () => Effect.Effect<DebtProgress, SqlError>;
+    readonly archive: (
+      id: string,
+    ) => Effect.Effect<
+      Debt,
+      DebtNotFoundError | ValidationError | SqlError
+    >;
+    readonly getDueDates: (
+      month?: string,
+    ) => Effect.Effect<DebtDueDates, ValidationError | SqlError>;
+    readonly markPaid: (
+      id: string,
+      month?: string,
+    ) => Effect.Effect<
+      DebtDueDateItem,
+      DebtNotFoundError | ValidationError | SqlError
+    >;
+    readonly unmarkPaid: (
+      id: string,
+      month?: string,
+    ) => Effect.Effect<
+      DebtDueDateItem,
+      DebtNotFoundError | ValidationError | SqlError
+    >;
   }
 >()("DebtService") {
   static readonly layer = Layer.effect(
@@ -206,6 +237,7 @@ export class DebtService extends Context.Service<
                 )
                 RETURNING id, name, account_id, balance_cents, apr_bps, minimum_payment_cents, due_day, status, paid_off_at, created_at, updated_at
               `;
+              yield* recordDebtSnapshotWithSql(sql, id, balanceCents, nowIso);
               return rowToDebt(rows[0]!);
             }),
           );
@@ -287,6 +319,9 @@ export class DebtService extends Context.Service<
               WHERE id = ${id}
               RETURNING id, name, account_id, balance_cents, apr_bps, minimum_payment_cents, due_day, status, paid_off_at, created_at, updated_at
             `;
+            if (nextBalanceCents !== existing.balanceCents) {
+              yield* recordDebtSnapshotWithSql(sql, id, nextBalanceCents, nowIso);
+            }
             return rowToDebt(rows[0]!);
           }),
         );
@@ -329,11 +364,233 @@ export class DebtService extends Context.Service<
           });
         });
 
+      const getProgress = () =>
+        Effect.gen(function* () {
+          const debts = yield* list();
+          const snapshotRows = yield* sql<{
+            readonly id: string;
+            readonly debt_id: string;
+            readonly balance_cents: number;
+            readonly recorded_at: string;
+          }>`
+            SELECT id, debt_id, balance_cents, recorded_at
+            FROM debt_balance_snapshots
+            ORDER BY recorded_at ASC, rowid ASC
+          `;
+          const snapshots: DebtBalanceSnapshot[] = snapshotRows.map((row) => ({
+            id: row.id,
+            debtId: row.debt_id,
+            balanceCents: row.balance_cents,
+            recordedAt: row.recorded_at,
+          }));
+          return buildDebtProgress(debts, snapshots);
+        });
+
+      const getDebtOrFail = (id: string) =>
+        Effect.gen(function* () {
+          const rows = yield* sql<DebtRow>`
+            SELECT id, name, account_id, balance_cents, apr_bps, minimum_payment_cents, due_day, status, paid_off_at, created_at, updated_at
+            FROM debts
+            WHERE id = ${id}
+          `;
+          const row = rows[0];
+          if (!row) {
+            return yield* new DebtNotFoundError({
+              debtId: id,
+              message: `Debt not found: ${id}`,
+            });
+          }
+          return rowToDebt(row);
+        });
+
+      const archive = (id: string) =>
+        sql.withTransaction(
+          Effect.gen(function* () {
+            const existing = yield* getDebtOrFail(id);
+            if (existing.balanceCents !== 0) {
+              return yield* new ValidationError({
+                message: "Only Debts with a $0.00 balance can be archived",
+              });
+            }
+            const nowIso = new Date(
+              yield* clock.currentTimeMillis,
+            ).toISOString();
+            const rows = yield* sql<DebtRow>`
+              UPDATE debts
+              SET status = 'paid_off',
+                  paid_off_at = ${nowIso},
+                  updated_at = ${nowIso}
+              WHERE id = ${id}
+              RETURNING id, name, account_id, balance_cents, apr_bps, minimum_payment_cents, due_day, status, paid_off_at, created_at, updated_at
+            `;
+            return rowToDebt(rows[0]!);
+          }),
+        );
+
+      const resolveMonth = (month?: string) =>
+        Effect.gen(function* () {
+          const trimmed = month?.trim();
+          const nowIso = new Date(
+            yield* clock.currentTimeMillis,
+          ).toISOString();
+          const currentMonth = nowIso.slice(0, 7);
+          const asOfDate = nowIso.slice(0, 10);
+          const currentDay = Number(asOfDate.slice(8, 10));
+          const targetMonth =
+            trimmed && trimmed.length > 0
+              ? yield* validateIsoMonth(trimmed)
+              : currentMonth;
+          return { nowIso, asOfDate, currentMonth, currentDay, targetMonth };
+        });
+
+      const loadTransferPaidByAccount = (
+        targetMonth: string,
+        accountId?: string,
+      ) =>
+        sql<{
+          readonly account_id: string;
+          readonly total_inflow_cents: number;
+        }>`
+          SELECT account_id, COALESCE(SUM(amount_cents), 0) AS total_inflow_cents
+          FROM transactions
+          WHERE substr(date, 1, 7) = ${targetMonth}
+            AND kind = 'transfer'
+            AND amount_cents > 0
+            AND (${accountId ?? null} IS NULL OR account_id = ${accountId ?? null})
+          GROUP BY account_id
+        `.pipe(
+          Effect.map(
+            (rows) =>
+              new Map(
+                rows.map((r) => [r.account_id, Number(r.total_inflow_cents)]),
+              ),
+          ),
+        );
+
+      const getDueDates = (month?: string) =>
+        Effect.gen(function* () {
+          const ctx = yield* resolveMonth(month);
+          const allDebts = yield* list();
+          const activeDebts = allDebts.filter((d) => d.status === "active");
+
+          const transferByAccount = yield* loadTransferPaidByAccount(
+            ctx.targetMonth,
+          );
+          const manualRows = yield* sql<{
+            readonly debt_id: string;
+            readonly marked_paid_at: string;
+          }>`
+            SELECT debt_id, marked_paid_at
+            FROM debt_monthly_payments
+            WHERE month = ${ctx.targetMonth}
+          `;
+          const manualByDebt = new Map(
+            manualRows.map((r) => [r.debt_id, r.marked_paid_at]),
+          );
+
+          const items = activeDebts
+            .map((debt) =>
+              buildDebtDueDateItem({
+                debt,
+                targetMonth: ctx.targetMonth,
+                currentMonth: ctx.currentMonth,
+                currentDay: ctx.currentDay,
+                transferPaidCents:
+                  debt.accountId !== null
+                    ? (transferByAccount.get(debt.accountId) ?? 0)
+                    : 0,
+                markedPaidAt: manualByDebt.get(debt.id) ?? null,
+              }),
+            )
+            .sort(
+              (a, b) =>
+                a.effectiveDueDay - b.effectiveDueDay ||
+                a.debtName.localeCompare(b.debtName) ||
+                a.debtId.localeCompare(b.debtId),
+            );
+
+          return {
+            month: ctx.targetMonth,
+            asOfDate: ctx.asOfDate,
+            items,
+          };
+        });
+
+      const updateManualPayment = (
+        id: string,
+        month: string | undefined,
+        paid: boolean,
+      ) =>
+        Effect.gen(function* () {
+          const ctx = yield* resolveMonth(month);
+          return yield* sql.withTransaction(
+            Effect.gen(function* () {
+              const debt = yield* getDebtOrFail(id);
+              if (debt.status !== "active") {
+                return yield* new ValidationError({
+                  message: "Only active Debts can be marked paid or unmarked",
+                });
+              }
+              if (paid) {
+                yield* sql`
+                  INSERT INTO debt_monthly_payments (debt_id, month, marked_paid_at)
+                  VALUES (${id}, ${ctx.targetMonth}, ${ctx.nowIso})
+                  ON CONFLICT(debt_id, month) DO UPDATE SET
+                    marked_paid_at = excluded.marked_paid_at
+                `;
+              } else {
+                yield* sql`
+                  DELETE FROM debt_monthly_payments
+                  WHERE debt_id = ${id} AND month = ${ctx.targetMonth}
+                `;
+              }
+
+              const transferByAccount =
+                debt.accountId !== null
+                  ? yield* loadTransferPaidByAccount(
+                      ctx.targetMonth,
+                      debt.accountId,
+                    )
+                  : new Map<string, number>();
+              const manualRows = yield* sql<{
+                readonly marked_paid_at: string;
+              }>`
+                SELECT marked_paid_at
+                FROM debt_monthly_payments
+                WHERE debt_id = ${debt.id} AND month = ${ctx.targetMonth}
+              `;
+
+              return buildDebtDueDateItem({
+                debt,
+                targetMonth: ctx.targetMonth,
+                currentMonth: ctx.currentMonth,
+                currentDay: ctx.currentDay,
+                transferPaidCents:
+                  debt.accountId !== null
+                    ? (transferByAccount.get(debt.accountId) ?? 0)
+                    : 0,
+                markedPaidAt: manualRows[0]?.marked_paid_at ?? null,
+              });
+            }),
+          );
+        });
+
+      const markPaid = (id: string, month?: string) =>
+        updateManualPayment(id, month, true);
+
+      const unmarkPaid = (id: string, month?: string) =>
+        updateManualPayment(id, month, false);
+
       return DebtService.of({
         list,
         create,
         update,
         getPayoffPlan,
+        getProgress,
+        archive,
+        getDueDates,
+        markPaid,
+        unmarkPaid,
       });
     }),
   );
