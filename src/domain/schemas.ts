@@ -87,11 +87,8 @@ export const TransferCandidate = Schema.Struct({
 });
 export type TransferCandidate = typeof TransferCandidate.Type;
 
-export const TransferPairResult = Schema.Struct({
-  transaction: Transaction,
-  counterpart: Transaction,
-});
-export type TransferPairResult = typeof TransferPairResult.Type;
+export const TransferPairResult = TransferCandidate;
+export type TransferPairResult = TransferCandidate;
 
 export const SpendingSummary = Schema.Struct({
   month: Schema.NullOr(Schema.String),

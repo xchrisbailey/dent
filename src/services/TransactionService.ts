@@ -5,7 +5,6 @@ import {
   AccountNotFoundError,
   type CreateTransactionInput,
   type Transaction,
-  type TransactionKind,
   type ValidationError,
 } from "../domain/schemas.ts";
 import {
@@ -13,38 +12,8 @@ import {
   validateIsoDate,
   validateNonEmptyText,
 } from "../domain/validation.ts";
+import { rowToTransaction, type TransactionRow } from "./transactionRow.ts";
 import { detectCandidatesWithSql } from "./TransferService.ts";
-
-export interface TransactionRow {
-  readonly id: string;
-  readonly account_id: string;
-  readonly date: string;
-  readonly merchant: string;
-  readonly amount_cents: number;
-  readonly kind: TransactionKind;
-  readonly kind_user_modified: number;
-  readonly linked_transfer_id: string | null;
-  readonly transfer_candidate_id: string | null;
-  readonly created_at: string;
-}
-
-export const TRANSACTION_COLUMNS =
-  "id, account_id, date, merchant, amount_cents, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at";
-
-export function rowToTransaction(row: TransactionRow): Transaction {
-  return {
-    id: row.id,
-    accountId: row.account_id,
-    date: row.date,
-    merchant: row.merchant,
-    amountCents: row.amount_cents,
-    kind: row.kind,
-    kindUserModified: row.kind_user_modified !== 0,
-    linkedTransferId: row.linked_transfer_id,
-    transferCandidateId: row.transfer_candidate_id,
-    createdAt: row.created_at,
-  };
-}
 
 export class TransactionService extends Context.Service<
   TransactionService,

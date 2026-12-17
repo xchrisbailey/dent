@@ -206,14 +206,14 @@ describe("Transfers and Transaction kind classification", () => {
       initialBalanceCents: 0,
     });
 
-    // Underlying card charge ($85.00)
+    // Underlying card Transaction ($85.00)
     await jsonRequest(
       app,
       "POST",
       `/api/accounts/${card.data.id}/transactions`,
       { date: "2026-12-10", merchant: "Whole Foods", amountCents: -8500 },
     );
-    // Card payment movement ($300.00) across Checking and Card
+    // Card Transfer movement ($300.00) across Checking and Card
     const paymentOut = await jsonRequest(
       app,
       "POST",
@@ -541,5 +541,21 @@ describe("Transfers and Transaction kind classification", () => {
       kindUserModified: true,
       linkedTransferId: null,
     });
+
+    // Spending refund (+2000 with kind 'spending') nets cleanly against Dec spending
+    await jsonRequest(
+      app,
+      "POST",
+      `/api/accounts/${checking.data.id}/transactions`,
+      { date: "2026-12-15", merchant: "Store Refund", amountCents: 2000 },
+    );
+    const summaryAfterRefund = await jsonRequest(
+      app,
+      "GET",
+      "/api/transactions/summary?month=2026-12",
+    );
+    expect(summaryAfterRefund.status).toBe(200);
+    // Venmo Out (7500) + unlinked Savings Xfer (20000) - Store Refund (2000) = 25500
+    expect(summaryAfterRefund.data.spendingCents).toBe(25500);
   });
 });

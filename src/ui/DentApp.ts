@@ -1,5 +1,5 @@
 import { Effect, Layer, Schema } from "effect";
-import { Command } from "effect/ui";
+import { Command, type Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { formatCentsForInput, parseUsdToCents } from "../domain/money.ts";
 import {
@@ -236,12 +236,29 @@ export const DentCommandsLive = Layer.mergeAll(
   UpdateTransactionKindCmd.layer,
 );
 
+const VALID_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
+
 function replaceTransactions(
   list: ReadonlyArray<Model["transactions"][number]>,
   updates: ReadonlyArray<Model["transactions"][number]>,
 ) {
   const byId = new Map(updates.map((u) => [u.id, u]));
   return list.map((tx) => byId.get(tx.id) ?? tx);
+}
+
+function refreshAfterTransactionChange<E, R, L>(
+  step: Component.Step<Model, Message, E, R, L>,
+  selectedAccountId: string | null,
+  summaryMonth: string,
+) {
+  const withSummaryAndCandidates = step
+    .run(LoadTransferCandidates.make())
+    .run(LoadSpendingSummary.make({ month: summaryMonth }));
+  return selectedAccountId !== null
+    ? withSummaryAndCandidates.run(
+        LoadTransactions.make({ accountId: selectedAccountId }),
+      )
+    : withSummaryAndCandidates;
 }
 
 export const DentApp = Html.component({
@@ -317,10 +334,14 @@ export const DentApp = Html.component({
 
       LoadedSummary: ({ summary }) => $.evolve({ summary }),
 
-      UpdatedSummaryMonth: ({ value }) =>
-        $.evolve({ summaryMonth: value, error: null }).run(
-          LoadSpendingSummary.make({ month: value }),
-        ),
+      UpdatedSummaryMonth: ({ value }) => {
+        const trimmed = value.trim();
+        const next = $.evolve({ summaryMonth: value, error: null });
+        if (trimmed === "" || VALID_MONTH_RE.test(trimmed)) {
+          return next.run(LoadSpendingSummary.make({ month: trimmed }));
+        }
+        return next;
+      },
 
       SelectedAccount: ({ accountId }) =>
         $.evolve({
@@ -485,15 +506,18 @@ export const DentApp = Html.component({
                   b.createdAt.localeCompare(a.createdAt),
               )
             : $.model.transactions;
-        return $.evolve({
+        const next = $.evolve({
           accounts: updatedAccounts,
           transactions: updatedTransactions,
           newTxMerchant: "",
           newTxAmount: "",
           error: null,
-        })
-          .run(LoadTransferCandidates.make())
-          .run(LoadSpendingSummary.make({ month: $.model.summaryMonth }));
+        });
+        return refreshAfterTransactionChange(
+          next,
+          $.model.selectedAccountId,
+          $.model.summaryMonth,
+        );
       },
 
       RequestedConfirmTransfer: ({ transactionId, counterpartId }) =>
@@ -502,15 +526,17 @@ export const DentApp = Html.component({
         ),
 
       ConfirmedTransfer: ({ transaction, counterpart }) =>
-        $.evolve({
-          transactions: replaceTransactions($.model.transactions, [
-            transaction,
-            counterpart,
-          ]),
-          error: null,
-        })
-          .run(LoadTransferCandidates.make())
-          .run(LoadSpendingSummary.make({ month: $.model.summaryMonth })),
+        refreshAfterTransactionChange(
+          $.evolve({
+            transactions: replaceTransactions($.model.transactions, [
+              transaction,
+              counterpart,
+            ]),
+            error: null,
+          }),
+          $.model.selectedAccountId,
+          $.model.summaryMonth,
+        ),
 
       RequestedUnlinkTransfer: ({ transactionId }) =>
         $.evolve({ error: null }).run(
@@ -518,37 +544,34 @@ export const DentApp = Html.component({
         ),
 
       UnlinkedTransfer: ({ transaction, counterpart }) =>
-        $.evolve({
-          transactions: replaceTransactions($.model.transactions, [
-            transaction,
-            counterpart,
-          ]),
-          error: null,
-        })
-          .run(LoadTransferCandidates.make())
-          .run(LoadSpendingSummary.make({ month: $.model.summaryMonth })),
+        refreshAfterTransactionChange(
+          $.evolve({
+            transactions: replaceTransactions($.model.transactions, [
+              transaction,
+              counterpart,
+            ]),
+            error: null,
+          }),
+          $.model.selectedAccountId,
+          $.model.summaryMonth,
+        ),
 
       RequestedUpdateTransactionKind: ({ transactionId, kind }) =>
         $.evolve({ error: null }).run(
           UpdateTransactionKindCmd.make({ transactionId, kind }),
         ),
 
-      UpdatedTransactionKind: ({ transaction }) => {
-        const next = $.evolve({
-          transactions: replaceTransactions($.model.transactions, [
-            transaction,
-          ]),
-          error: null,
-        })
-          .run(LoadTransferCandidates.make())
-          .run(LoadSpendingSummary.make({ month: $.model.summaryMonth }));
-
-        return $.model.selectedAccountId !== null
-          ? next.run(
-              LoadTransactions.make({ accountId: $.model.selectedAccountId }),
-            )
-          : next;
-      },
+      UpdatedTransactionKind: ({ transaction }) =>
+        refreshAfterTransactionChange(
+          $.evolve({
+            transactions: replaceTransactions($.model.transactions, [
+              transaction,
+            ]),
+            error: null,
+          }),
+          $.model.selectedAccountId,
+          $.model.summaryMonth,
+        ),
     }),
 
   view: (h, model) => {

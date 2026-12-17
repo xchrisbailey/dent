@@ -11,10 +11,7 @@ import {
   type TransferPairResult,
   ValidationError,
 } from "../domain/schemas.ts";
-import {
-  rowToTransaction,
-  type TransactionRow,
-} from "./TransactionService.ts";
+import { rowToTransaction, type TransactionRow } from "./transactionRow.ts";
 
 interface SummaryRow {
   readonly spending_raw: number;
@@ -411,30 +408,22 @@ export class TransferService extends Context.Service<
       const getSpendingSummary = (month?: string) =>
         Effect.gen(function* () {
           const validMonth = yield* validateMonthFilter(month);
-          const rows =
-            validMonth === null
-              ? yield* sql<SummaryRow>`
-                  SELECT
-                    COALESCE(SUM(CASE WHEN kind = 'spending' THEN amount_cents ELSE 0 END), 0) AS spending_raw,
-                    COALESCE(SUM(CASE WHEN kind = 'income' THEN amount_cents ELSE 0 END), 0) AS income_raw,
-                    COALESCE(SUM(CASE WHEN kind = 'transfer' THEN 1 ELSE 0 END), 0) AS transfer_count
-                  FROM transactions
-                `
-              : yield* sql<SummaryRow>`
-                  SELECT
-                    COALESCE(SUM(CASE WHEN kind = 'spending' THEN amount_cents ELSE 0 END), 0) AS spending_raw,
-                    COALESCE(SUM(CASE WHEN kind = 'income' THEN amount_cents ELSE 0 END), 0) AS income_raw,
-                    COALESCE(SUM(CASE WHEN kind = 'transfer' THEN 1 ELSE 0 END), 0) AS transfer_count
-                  FROM transactions
-                  WHERE substr(date, 1, 7) = ${validMonth}
-                `;
+          const rows = yield* sql<SummaryRow>`
+            SELECT
+              COALESCE(SUM(CASE WHEN kind = 'spending' THEN amount_cents ELSE 0 END), 0) AS spending_raw,
+              COALESCE(SUM(CASE WHEN kind = 'income' THEN amount_cents ELSE 0 END), 0) AS income_raw,
+              COALESCE(SUM(CASE WHEN kind = 'transfer' THEN 1 ELSE 0 END), 0) AS transfer_count
+            FROM transactions
+            WHERE (${validMonth} IS NULL OR substr(date, 1, 7) = ${validMonth})
+          `;
 
           const row = rows[0] ?? {
             spending_raw: 0,
             income_raw: 0,
             transfer_count: 0,
           };
-          // Outflows are stored as negative cents, so negate the sum to report net spending as positive cents.
+          // Spending outflows are stored as negative cents and spending refunds as positive cents;
+          // negating the net sum reports total net spending as positive cents while excluding transfers and income.
           const spendingCents = row.spending_raw === 0 ? 0 : -row.spending_raw;
           return {
             month: validMonth,
