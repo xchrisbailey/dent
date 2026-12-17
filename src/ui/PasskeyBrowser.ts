@@ -13,7 +13,6 @@ export interface PasskeyBrowserShape {
   readonly startAuthentication: (
     optionsJSON: unknown,
   ) => Effect.Effect<unknown, Error>;
-  readonly currentPath: () => Effect.Effect<string>;
   readonly navigate: (path: string) => Effect.Effect<void>;
 }
 
@@ -38,10 +37,6 @@ export const defaultPasskeyBrowser: PasskeyBrowserShape = {
         }),
       catch: toError,
     }),
-  currentPath: () =>
-    Effect.sync(() =>
-      typeof window !== "undefined" ? window.location.pathname : "/",
-    ),
   navigate: (path) =>
     Effect.sync(() => {
       if (typeof window !== "undefined" && window.location.pathname !== path) {

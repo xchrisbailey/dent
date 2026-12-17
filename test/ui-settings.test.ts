@@ -144,7 +144,6 @@ function makeStubPasskeyBrowser(
       Effect.succeed({ id: "cred-ui-1", response: {} }),
     startAuthentication: () =>
       Effect.succeed({ id: "cred-ui-1", response: {} }),
-    currentPath: () => Effect.succeed("/"),
     navigate: (path) =>
       Effect.sync(() => {
         navigations.push(path);

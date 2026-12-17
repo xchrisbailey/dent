@@ -1,5 +1,4 @@
 import {
-  existsSync,
   mkdirSync,
   readdirSync,
   rmSync,
@@ -25,7 +24,27 @@ interface BackupRunRow {
   readonly created_at: string;
 }
 
-const BACKUP_FILE_RE = /^dent-backup-.+\.sqlite$/;
+const BACKUP_FILE_RE =
+  /^dent-backup-(\d{8}-\d{6}-\d{3})(?:-(\d+))?\.sqlite$/;
+
+function parseBackupSortKey(filename: string): {
+  readonly stamp: string;
+  readonly seq: number;
+} | null {
+  const match = BACKUP_FILE_RE.exec(filename);
+  if (!match) return null;
+  return {
+    stamp: match[1]!,
+    seq: match[2] ? Number(match[2]) : 0,
+  };
+}
+
+function compareBackupFilenames(a: string, b: string): number {
+  const ka = parseBackupSortKey(a);
+  const kb = parseBackupSortKey(b);
+  if (!ka || !kb) return a.localeCompare(b);
+  return ka.stamp.localeCompare(kb.stamp) || ka.seq - kb.seq;
+}
 
 function pad2(n: number): string {
   return String(n).padStart(2, "0");
@@ -46,21 +65,25 @@ function formatBackupStamp(epochMs: number): string {
 
 function pickBackupFilename(dir: string, epochMs: number): string {
   const stamp = formatBackupStamp(epochMs);
-  const base = `dent-backup-${stamp}.sqlite`;
-  if (!existsSync(join(dir, base))) {
-    return base;
+  const existingSeqs = readdirSync(dir)
+    .map(parseBackupSortKey)
+    .filter(
+      (key): key is { readonly stamp: string; readonly seq: number } =>
+        key !== null && key.stamp === stamp,
+    )
+    .map((key) => key.seq);
+
+  if (existingSeqs.length === 0) {
+    return `dent-backup-${stamp}.sqlite`;
   }
-  let seq = 1;
-  while (existsSync(join(dir, `dent-backup-${stamp}-${seq}.sqlite`))) {
-    seq++;
-  }
-  return `dent-backup-${stamp}-${seq}.sqlite`;
+  const nextSeq = Math.max(...existingSeqs) + 1;
+  return `dent-backup-${stamp}-${nextSeq}.sqlite`;
 }
 
 function pruneOldBackups(dir: string, retentionCount: number): void {
   const entries = readdirSync(dir)
     .filter((name) => BACKUP_FILE_RE.test(name))
-    .sort();
+    .sort(compareBackupFilenames);
   if (entries.length <= retentionCount) return;
   const toDelete = entries.slice(0, entries.length - retentionCount);
   for (const name of toDelete) {
@@ -110,12 +133,24 @@ export class BackupService extends Context.Service<
           const id = crypto.randomUUID();
 
           const result = yield* Effect.gen(function* () {
-            mkdirSync(resolvedDir, { recursive: true });
-            const filename = pickBackupFilename(resolvedDir, nowMillis);
-            const destPath = join(resolvedDir, filename);
+            const destPath = yield* Effect.try({
+              try: () => {
+                mkdirSync(resolvedDir, { recursive: true });
+                const filename = pickBackupFilename(resolvedDir, nowMillis);
+                return join(resolvedDir, filename);
+              },
+              catch: (err) => err,
+            });
+            const filename = destPath.slice(resolvedDir.length + 1);
             yield* sql`VACUUM INTO ${destPath}`;
-            const sizeBytes = statSync(destPath).size;
-            pruneOldBackups(resolvedDir, retentionCount);
+            const sizeBytes = yield* Effect.try({
+              try: () => {
+                const size = statSync(destPath).size;
+                pruneOldBackups(resolvedDir, retentionCount);
+                return size;
+              },
+              catch: (err) => err,
+            });
             return { filename, sizeBytes };
           }).pipe(
             Effect.matchEffect({

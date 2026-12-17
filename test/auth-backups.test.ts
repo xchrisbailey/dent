@@ -193,6 +193,21 @@ describe("passkey auth & automated SQLite backups", () => {
     });
     apps.push(app);
 
+    // Spoofed Origin header must not override Host-derived rpID/expectedOrigin
+    const spoofedOpts = await jsonRequest(
+      app,
+      "POST",
+      "/api/auth/register/options",
+      undefined,
+      {
+        host: "dent.tailnet-abc.ts.net",
+        "x-forwarded-proto": "https",
+        origin: "https://evil.example",
+      },
+    );
+    expect(spoofedOpts.status).toBe(200);
+    expect(spoofedOpts.data.options.rp.id).toBe("dent.tailnet-abc.ts.net");
+
     // 1. Register passkey while auth is off; verify Tailscale proxy headers derive rpID/origin
     const regOpts = await jsonRequest(
       app,
@@ -296,6 +311,10 @@ describe("passkey auth & automated SQLite backups", () => {
     const unauthHome = await app.handler(new Request("http://localhost/"));
     expect(unauthHome.status).toBe(302);
     expect(unauthHome.headers.get("location")).toBe("/login");
+
+    const unauthNonApi = await app.handler(new Request("http://localhost/apiv2"));
+    expect(unauthNonApi.status).toBe(302);
+    expect(unauthNonApi.headers.get("location")).toBe("/login");
 
     // Public endpoints & assets remain open
     expect((await jsonRequest(app, "GET", "/api/health")).status).toBe(200);
@@ -589,5 +608,49 @@ describe("passkey auth & automated SQLite backups", () => {
         })
       ).status,
     ).toBe(200);
+  });
+
+  test("same-millisecond backup collisions prune oldest first and failed backups record error status", async () => {
+    const backupDir = makeTempBackupDir();
+    const t0 = Date.UTC(2026, 11, 17, 16, 0, 0);
+    const app = await makeTestApp({
+      initialTimeMs: t0,
+      backupDir,
+      backupRetentionCount: 2,
+    });
+    apps.push(app);
+
+    // 4 backups at identical Clock timestamp: base, -1, -2, -3 -> keep -2 and -3
+    const runs = [];
+    for (let i = 0; i < 4; i++) {
+      const r = await jsonRequest(app, "POST", "/api/backups/run");
+      expect(r.status).toBe(200);
+      expect(r.data.status).toBe("ok");
+      runs.push(r.data.filename as string);
+    }
+    expect(runs).toEqual([
+      "dent-backup-20261217-160000-000.sqlite",
+      "dent-backup-20261217-160000-000-1.sqlite",
+      "dent-backup-20261217-160000-000-2.sqlite",
+      "dent-backup-20261217-160000-000-3.sqlite",
+    ]);
+    expect(readdirSync(backupDir).sort()).toEqual([
+      "dent-backup-20261217-160000-000-2.sqlite",
+      "dent-backup-20261217-160000-000-3.sqlite",
+    ]);
+
+    // Unwritable backupDir (regular file) records status='error'
+    const badDir = join(backupDir, "not-a-directory");
+    writeFileSync(badDir, "blocker");
+    const badApp = await makeTestApp({
+      initialTimeMs: t0,
+      backupDir: badDir,
+    });
+    apps.push(badApp);
+
+    const errRun = await jsonRequest(badApp, "POST", "/api/backups/run");
+    expect(errRun.status).toBe(200);
+    expect(errRun.data.status).toBe("error");
+    expect(errRun.data.errorMessage).toBeTruthy();
   });
 });

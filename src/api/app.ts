@@ -85,7 +85,7 @@ const AuthGateMiddlewareLive = HttpRouter.middleware(
           return yield* httpEffect;
         }
 
-        if (pathname.startsWith("/api")) {
+        if (pathname === "/api" || pathname.startsWith("/api/")) {
           return yield* HttpServerResponse.json(
             {
               _tag: "UnauthorizedError",

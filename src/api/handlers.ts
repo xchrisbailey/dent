@@ -95,6 +95,24 @@ const getRelyingPartyFromRequest = Effect.gen(function* () {
   return resolveRelyingParty(request.headers, request.protocol, overrides);
 });
 
+function setSessionCookie(
+  value: string,
+  maxAge: Duration.Duration,
+  secure: boolean,
+) {
+  return HttpEffect.appendPreResponseHandler((_req, response) =>
+    Effect.orDie(
+      HttpServerResponse.setCookie(response, SESSION_COOKIE_NAME, value, {
+        httpOnly: true,
+        sameSite: "lax",
+        path: "/",
+        secure,
+        maxAge,
+      }),
+    ),
+  );
+}
+
 export const AuthHandlersLive = HttpApiBuilder.group(
   DentApi,
   "auth",
@@ -137,21 +155,10 @@ export const AuthHandlersLive = HttpApiBuilder.group(
           const { result, sessionToken, maxAgeSeconds } = yield* orDieOnSqlError(
             auth.finishAuthentication(payload, rp),
           );
-          yield* HttpEffect.appendPreResponseHandler((_req, response) =>
-            Effect.orDie(
-              HttpServerResponse.setCookie(
-                response,
-                SESSION_COOKIE_NAME,
-                sessionToken,
-                {
-                  httpOnly: true,
-                  sameSite: "lax",
-                  path: "/",
-                  secure: rp.isSecure,
-                  maxAge: Duration.seconds(maxAgeSeconds),
-                },
-              ),
-            ),
+          yield* setSessionCookie(
+            sessionToken,
+            Duration.seconds(maxAgeSeconds),
+            rp.isSecure,
           );
           return result;
         }),
@@ -159,17 +166,7 @@ export const AuthHandlersLive = HttpApiBuilder.group(
       .handle("logout", () =>
         Effect.gen(function* () {
           const rp = yield* getRelyingPartyFromRequest;
-          yield* HttpEffect.appendPreResponseHandler((_req, response) =>
-            Effect.orDie(
-              HttpServerResponse.setCookie(response, SESSION_COOKIE_NAME, "", {
-                httpOnly: true,
-                sameSite: "lax",
-                path: "/",
-                secure: rp.isSecure,
-                maxAge: Duration.zero,
-              }),
-            ),
-          );
+          yield* setSessionCookie("", Duration.zero, rp.isSecure);
           return { authenticated: false };
         }),
       ),

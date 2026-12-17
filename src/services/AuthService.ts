@@ -57,25 +57,13 @@ export function resolveRelyingParty(
     headers["host"]?.trim() ||
     "localhost";
 
-  let derivedOrigin: string;
-  const originHeader = headers["origin"]?.trim();
-  if (overrides.origin && overrides.origin.trim().length > 0) {
-    derivedOrigin = overrides.origin.trim();
-  } else if (originHeader) {
-    try {
-      derivedOrigin = new URL(originHeader).origin;
-    } catch {
-      const scheme =
-        rawForwardedProto === "https" || protocol === "https"
-          ? "https"
-          : "http";
-      derivedOrigin = `${scheme}://${rawHost}`;
-    }
-  } else {
-    const scheme =
-      rawForwardedProto === "https" || protocol === "https" ? "https" : "http";
-    derivedOrigin = `${scheme}://${rawHost}`;
-  }
+  const isForwardedHttps =
+    rawForwardedProto === "https" || protocol === "https";
+  const scheme = isForwardedHttps ? "https" : "http";
+  const derivedOrigin =
+    overrides.origin && overrides.origin.trim().length > 0
+      ? overrides.origin.trim()
+      : `${scheme}://${rawHost}`;
 
   let derivedRpId: string;
   if (overrides.rpId && overrides.rpId.trim().length > 0) {
@@ -89,9 +77,7 @@ export function resolveRelyingParty(
   }
 
   const isSecure =
-    rawForwardedProto === "https" ||
-    protocol === "https" ||
-    derivedOrigin.startsWith("https://");
+    isForwardedHttps || derivedOrigin.startsWith("https://");
 
   return { rpID: derivedRpId, origin: derivedOrigin, isSecure };
 }
@@ -154,10 +140,12 @@ interface PasskeyRow {
   readonly last_used_at: string | null;
 }
 
+type ChallengeKind = "registration" | "authentication";
+
 interface ChallengeRow {
   readonly id: string;
   readonly challenge: string;
-  readonly kind: "registration" | "authentication";
+  readonly kind: ChallengeKind;
   readonly expires_at: string;
 }
 
@@ -287,10 +275,7 @@ export class AuthService extends Context.Service<
           ORDER BY created_at ASC, rowid ASC
         `;
 
-      const createChallenge = (
-        challenge: string,
-        kind: "registration" | "authentication",
-      ) =>
+      const createChallenge = (challenge: string, kind: ChallengeKind) =>
         Effect.gen(function* () {
           const nowMillis = yield* clock.currentTimeMillis;
           const nowIso = new Date(nowMillis).toISOString();
@@ -309,10 +294,7 @@ export class AuthService extends Context.Service<
           return id;
         });
 
-      const consumeChallenge = (
-        challengeId: string,
-        kind: "registration" | "authentication",
-      ) =>
+      const consumeChallenge = (challengeId: string, kind: ChallengeKind) =>
         Effect.gen(function* () {
           const rows = yield* sql<ChallengeRow>`
             DELETE FROM webauthn_challenges
