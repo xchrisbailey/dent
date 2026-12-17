@@ -15,6 +15,7 @@ import {
   PasskeyBrowser,
   type PasskeyBrowserShape,
 } from "../src/ui/PasskeyBrowser.ts";
+import { makeDefaultBudgetApiStub } from "./helpers/budgetApiStub.ts";
 
 function makeStubApiClient(options?: {
   passkeyAuthEnabled?: boolean;
@@ -153,6 +154,7 @@ function makeStubApiClient(options?: {
         recentBackups.unshift(run);
         return run;
       }),
+    ...makeDefaultBudgetApiStub(),
   };
 
   return { client, navigations };

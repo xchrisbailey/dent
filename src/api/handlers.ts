@@ -9,6 +9,7 @@ import {
   SESSION_COOKIE_NAME,
 } from "../services/AuthService.ts";
 import { BackupService } from "../services/BackupService.ts";
+import { BudgetService } from "../services/BudgetService.ts";
 import { CategoryService } from "../services/CategoryService.ts";
 import { RuleService } from "../services/RuleService.ts";
 import { SettingsService } from "../services/SettingsService.ts";
@@ -344,6 +345,39 @@ export const BackupsHandlersLive = HttpApiBuilder.group(
         Effect.gen(function* () {
           const backups = yield* BackupService;
           return yield* orDieOnSqlError(backups.runBackup());
+        }),
+      ),
+);
+
+export const BudgetsHandlersLive = HttpApiBuilder.group(
+  DentApi,
+  "budgets",
+  (handlers) =>
+    handlers
+      .handle("getTemplate", () =>
+        Effect.gen(function* () {
+          const budgets = yield* BudgetService;
+          return yield* orDieOnSqlError(budgets.getTemplate());
+        }),
+      )
+      .handle("updateTemplate", ({ payload }) =>
+        Effect.gen(function* () {
+          const budgets = yield* BudgetService;
+          return yield* orDieOnSqlError(budgets.updateTemplate(payload));
+        }),
+      )
+      .handle("getMonthly", ({ query }) =>
+        Effect.gen(function* () {
+          const budgets = yield* BudgetService;
+          return yield* orDieOnSqlError(budgets.getMonthlyBudget(query.month));
+        }),
+      )
+      .handle("updateOverride", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const budgets = yield* BudgetService;
+          return yield* orDieOnSqlError(
+            budgets.updateMonthOverride(params.month, payload),
+          );
         }),
       ),
 );

@@ -284,3 +284,108 @@ export const BackupStatus = Schema.Struct({
   recentBackups: Schema.Array(BackupRun),
 });
 export type BackupStatus = typeof BackupStatus.Type;
+
+export const BudgetTemplateCategoryInput = Schema.Struct({
+  categoryId: Schema.String,
+  limitCents: Cents,
+  isBuffer: Schema.Boolean,
+});
+export type BudgetTemplateCategoryInput =
+  typeof BudgetTemplateCategoryInput.Type;
+
+export const UpdateBudgetTemplateInput = Schema.Struct({
+  expectedIncomeCents: Cents,
+  categories: Schema.Array(BudgetTemplateCategoryInput),
+});
+export type UpdateBudgetTemplateInput = typeof UpdateBudgetTemplateInput.Type;
+
+export const BudgetTemplateCategory = Schema.Struct({
+  categoryId: Schema.String,
+  categoryName: Schema.String,
+  archivedAt: Schema.NullOr(Schema.String),
+  limitCents: Cents,
+  isBuffer: Schema.Boolean,
+});
+export type BudgetTemplateCategory = typeof BudgetTemplateCategory.Type;
+
+export const BudgetTemplate = Schema.Struct({
+  expectedIncomeCents: Cents,
+  categories: Schema.Array(BudgetTemplateCategory),
+  updatedAt: Schema.NullOr(Schema.String),
+});
+export type BudgetTemplate = typeof BudgetTemplate.Type;
+
+export const BudgetMonthCategoryOverrideInput = Schema.Struct({
+  categoryId: Schema.String,
+  limitCents: Schema.NullOr(Cents),
+});
+export type BudgetMonthCategoryOverrideInput =
+  typeof BudgetMonthCategoryOverrideInput.Type;
+
+export const UpdateBudgetMonthOverrideInput = Schema.Struct({
+  expectedIncomeCents: Schema.optional(Schema.NullOr(Cents)),
+  categoryOverrides: Schema.optional(
+    Schema.Array(BudgetMonthCategoryOverrideInput),
+  ),
+});
+export type UpdateBudgetMonthOverrideInput =
+  typeof UpdateBudgetMonthOverrideInput.Type;
+
+export const MonthlyBudgetCategory = Schema.Struct({
+  categoryId: Schema.String,
+  categoryName: Schema.String,
+  archivedAt: Schema.NullOr(Schema.String),
+  defaultLimitCents: Cents,
+  overrideLimitCents: Schema.NullOr(Cents),
+  effectiveLimitCents: Cents,
+  isOverridden: Schema.Boolean,
+  isBuffer: Schema.Boolean,
+  actualSpentCents: Cents,
+  remainingCents: Cents,
+  overspentCents: Cents,
+  effectiveHoldbackCents: Cents,
+  transactionCount: Schema.Int,
+});
+export type MonthlyBudgetCategory = typeof MonthlyBudgetCategory.Type;
+
+export const BudgetUnusualTransaction = Schema.Struct({
+  id: Schema.String,
+  date: IsoDate,
+  merchant: Schema.String,
+  amountCents: Cents,
+  kind: TransactionKind,
+});
+export type BudgetUnusualTransaction = typeof BudgetUnusualTransaction.Type;
+
+export const BudgetAnomalies = Schema.Struct({
+  uncategorizedSpendingCents: Cents,
+  uncategorizedTransactionCount: Schema.Int,
+  incomeVarianceCents: Cents,
+  positiveSpendingCount: Schema.Int,
+  positiveSpendingCents: Cents,
+  negativeIncomeCount: Schema.Int,
+  negativeIncomeCents: Cents,
+  unusualSignTransactions: Schema.Array(BudgetUnusualTransaction),
+});
+export type BudgetAnomalies = typeof BudgetAnomalies.Type;
+
+export const MonthlyBudget = Schema.Struct({
+  month: Schema.String,
+  defaultExpectedIncomeCents: Cents,
+  overrideExpectedIncomeCents: Schema.NullOr(Cents),
+  effectiveExpectedIncomeCents: Cents,
+  isExpectedIncomeOverridden: Schema.Boolean,
+  actualIncomeCents: Cents,
+  totalCategoryBudgetsCents: Cents,
+  normalCategoryActualSpentCents: Cents,
+  uncategorizedSpendingCents: Cents,
+  bufferHoldbackCents: Cents,
+  minimumDebtPaymentsCents: Cents,
+  plannedSurplusCents: Cents,
+  actualSurplusCents: Cents,
+  surplusVarianceCents: Cents,
+  transferCount: Schema.Int,
+  categories: Schema.Array(MonthlyBudgetCategory),
+  anomalies: BudgetAnomalies,
+});
+export type MonthlyBudget = typeof MonthlyBudget.Type;

@@ -10,6 +10,8 @@ import {
   TransactionFilters,
   TransactionKind,
   UpdateAccountInput,
+  UpdateBudgetMonthOverrideInput,
+  UpdateBudgetTemplateInput,
   UpdateCategoryInput,
   UpdateRuleInput,
 } from "../domain/schemas.ts";
@@ -604,6 +606,84 @@ export class ApplyRulesCmd extends Command.Service<ApplyRulesCmd>()(
   );
 }
 
+export class LoadBudgetTemplate extends Command.Service<LoadBudgetTemplate>()(
+  "dent/LoadBudgetTemplate",
+  { success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return () =>
+        api.getBudgetTemplate().pipe(
+          Effect.match({
+            onSuccess: (template) => Message.LoadedBudgetTemplate({ template }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class UpdateBudgetTemplateCmd extends Command.Service<UpdateBudgetTemplateCmd>()(
+  "dent/UpdateBudgetTemplate",
+  { args: UpdateBudgetTemplateInput, success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return (input) =>
+        api.updateBudgetTemplate(input).pipe(
+          Effect.match({
+            onSuccess: (template) => Message.SavedBudgetTemplate({ template }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class LoadMonthlyBudget extends Command.Service<LoadMonthlyBudget>()(
+  "dent/LoadMonthlyBudget",
+  { args: { month: Schema.String }, success: Message },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ month }) =>
+        api.getMonthlyBudget(month.trim() === "" ? undefined : month).pipe(
+          Effect.match({
+            onSuccess: (budget) => Message.LoadedMonthlyBudget({ budget }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
+export class UpdateBudgetMonthOverrideCmd extends Command.Service<UpdateBudgetMonthOverrideCmd>()(
+  "dent/UpdateBudgetMonthOverride",
+  {
+    args: Schema.Struct({
+      month: Schema.String,
+      input: UpdateBudgetMonthOverrideInput,
+    }),
+    success: Message,
+  },
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* ApiClient;
+      return ({ month, input }) =>
+        api.updateBudgetMonthOverride(month, input).pipe(
+          Effect.match({
+            onSuccess: (budget) => Message.SavedBudgetMonthOverride({ budget }),
+            onFailure: (err) => Message.FailedRequest({ message: err.message }),
+          }),
+        );
+    }),
+  );
+}
+
 export const DentCommandsLive = Layer.mergeAll(
   LoadAuthStatus.layer,
   LoadBackupStatus.layer,
@@ -633,4 +713,8 @@ export const DentCommandsLive = Layer.mergeAll(
   ReorderRulesCmd.layer,
   DeleteRuleCmd.layer,
   ApplyRulesCmd.layer,
+  LoadBudgetTemplate.layer,
+  UpdateBudgetTemplateCmd.layer,
+  LoadMonthlyBudget.layer,
+  UpdateBudgetMonthOverrideCmd.layer,
 );
