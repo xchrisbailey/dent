@@ -57,11 +57,15 @@ export function validateIsoDate(
   return Effect.succeed(trimmed);
 }
 
+export function isValidIsoMonth(raw: string): boolean {
+  return ISO_MONTH_RE.test(raw.trim());
+}
+
 export function validateIsoMonth(
   raw: string,
 ): Effect.Effect<string, ValidationError> {
   const trimmed = raw.trim();
-  if (!ISO_MONTH_RE.test(trimmed)) {
+  if (!isValidIsoMonth(trimmed)) {
     return Effect.fail(
       new ValidationError({ message: "Month must be in YYYY-MM format" }),
     );

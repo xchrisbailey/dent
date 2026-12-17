@@ -67,6 +67,15 @@ export const RecategorizeTransactionInput = Schema.Struct({
 export type RecategorizeTransactionInput =
   typeof RecategorizeTransactionInput.Type;
 
+export const TransactionFilters = Schema.Struct({
+  month: Schema.optional(Schema.String),
+  accountId: Schema.optional(Schema.String),
+  categoryId: Schema.optional(Schema.String),
+  uncategorized: Schema.optional(Schema.Boolean),
+  search: Schema.optional(Schema.String),
+});
+export type TransactionFilters = typeof TransactionFilters.Type;
+
 export const Category = Schema.Struct({
   id: Schema.String,
   name: Schema.String,

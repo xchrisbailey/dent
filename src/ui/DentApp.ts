@@ -1,6 +1,6 @@
 import { Html } from "effect/ui/html";
 import { formatCentsForInput, parseUsdToCents } from "../domain/money.ts";
-import type { Category } from "../domain/schemas.ts";
+import { isValidIsoMonth } from "../domain/validation.ts";
 import {
   ApplyRulesCmd,
   CreateAccountCmd,
@@ -23,25 +23,13 @@ import {
 import { initialModel, Message, Model } from "./model.ts";
 import { renderAccountsView } from "./views/AccountsView.ts";
 import { renderCategoriesRulesView } from "./views/CategoriesRulesView.ts";
+import { resolveDefaultRuleCategoryId } from "./views/shared.ts";
 import { renderTransactionsView } from "./views/TransactionsView.ts";
 
 export { DentCommandsLive };
 
-const ISO_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
-
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
-}
-
-function resolveDefaultRuleCategoryId(
-  current: string,
-  categories: ReadonlyArray<Category>,
-): string {
-  const active = categories.filter((c) => c.archivedAt === null);
-  if (active.some((c) => c.id === current)) {
-    return current;
-  }
-  return active[0]?.id ?? "";
 }
 
 function buildFilterQuery(model: {
@@ -53,7 +41,7 @@ function buildFilterQuery(model: {
 }) {
   const monthTrimmed = model.filterMonth.trim();
   return {
-    month: ISO_MONTH_RE.test(monthTrimmed) ? monthTrimmed : undefined,
+    month: isValidIsoMonth(monthTrimmed) ? monthTrimmed : undefined,
     accountId:
       model.filterAccountId.length > 0 ? model.filterAccountId : undefined,
     categoryId:
@@ -363,7 +351,7 @@ export const DentApp = Html.component({
       UpdatedFilterMonth: ({ value }) => {
         const next = $.evolve({ filterMonth: value, error: null });
         const trimmed = value.trim();
-        if (trimmed.length > 0 && !ISO_MONTH_RE.test(trimmed)) {
+        if (trimmed.length > 0 && !isValidIsoMonth(trimmed)) {
           return next;
         }
         return next.run(
@@ -527,7 +515,10 @@ export const DentApp = Html.component({
         $.evolve({
           editingRuleId: rule.id,
           editRulePattern: rule.pattern,
-          editRuleCategoryId: rule.categoryId,
+          editRuleCategoryId: resolveDefaultRuleCategoryId(
+            rule.categoryId,
+            $.model.categories,
+          ),
           error: null,
         }),
 
@@ -544,12 +535,19 @@ export const DentApp = Html.component({
         if (pattern.length === 0) {
           return $.evolve({ error: "Merchant pattern cannot be empty." });
         }
+        const categoryId = resolveDefaultRuleCategoryId(
+          $.model.editRuleCategoryId,
+          $.model.categories,
+        );
+        if (categoryId.length === 0) {
+          return $.evolve({ error: "Select an active Category first." });
+        }
         return $.evolve({ error: null }).run(
           UpdateRuleCmd.make({
             id,
             input: {
               pattern,
-              categoryId: $.model.editRuleCategoryId,
+              categoryId,
             },
           }),
         );

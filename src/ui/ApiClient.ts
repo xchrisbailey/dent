@@ -11,18 +11,11 @@ import type {
   RecategorizeTransactionInput,
   ReorderRulesInput,
   Transaction,
+  TransactionFilters,
   UpdateAccountInput,
   UpdateCategoryInput,
   UpdateRuleInput,
 } from "../domain/schemas.ts";
-
-export interface TransactionFilterQuery {
-  readonly month?: string | undefined;
-  readonly accountId?: string | undefined;
-  readonly categoryId?: string | undefined;
-  readonly uncategorized?: boolean | undefined;
-  readonly search?: string | undefined;
-}
 
 export interface ApiClientShape {
   readonly listAccounts: () => Effect.Effect<ReadonlyArray<Account>, Error>;
@@ -37,7 +30,7 @@ export interface ApiClientShape {
     accountId: string,
   ) => Effect.Effect<ReadonlyArray<Transaction>, Error>;
   readonly listAllTransactions: (
-    filters?: TransactionFilterQuery,
+    filters?: TransactionFilters,
   ) => Effect.Effect<ReadonlyArray<Transaction>, Error>;
   readonly createTransaction: (
     accountId: string,
@@ -105,7 +98,7 @@ function requestJson<T>(
   });
 }
 
-function buildTransactionsUrl(filters?: TransactionFilterQuery): string {
+function buildTransactionsUrl(filters?: TransactionFilters): string {
   if (!filters) return "/api/transactions";
   const params = new URLSearchParams();
   if (filters.month && filters.month.trim().length > 0) {

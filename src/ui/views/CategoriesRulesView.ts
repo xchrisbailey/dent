@@ -1,10 +1,9 @@
 import type { Html } from "effect/ui/html";
 import { Message, type Model } from "../model.ts";
+import { getActiveCategories } from "./shared.ts";
 
 export function renderCategoriesRulesView(h: Html.H<Message>, model: Model) {
-  const activeCategories = model.categories.filter(
-    (c) => c.archivedAt === null,
-  );
+  const activeCategories = getActiveCategories(model.categories);
   const visibleCategories = model.showArchivedCategories
     ? model.categories
     : activeCategories;
@@ -29,13 +28,13 @@ export function renderCategoriesRulesView(h: Html.H<Message>, model: Model) {
         ? h.p.class("muted").children("Loading categories...")
         : visibleCategories.length === 0
           ? h.p.class("muted").children("No active Categories yet.")
-          : h.ul.class("account-list").children(
+          : h.ul.class("item-list").children(
               ...visibleCategories.map((cat) => {
                 const isEditing = model.editingCategoryId === cat.id;
                 const isArchived = cat.archivedAt !== null;
 
                 if (isEditing) {
-                  return h.li.class("account-card editing").children(
+                  return h.li.class("item-card editing").children(
                     h.form
                       .class("stack-form")
                       .on("submit", Message.SubmittedEditCategory())
@@ -69,9 +68,9 @@ export function renderCategoriesRulesView(h: Html.H<Message>, model: Model) {
                   );
                 }
 
-                return h.li.class("account-card category-row").children(
+                return h.li.class("item-card category-row").children(
                   h.div.class("category-meta").children(
-                    h.span.class("account-name").children(cat.name),
+                    h.span.class("item-name").children(cat.name),
                     isArchived
                       ? h.span.class("badge").children("Archived")
                       : "",
@@ -139,7 +138,7 @@ export function renderCategoriesRulesView(h: Html.H<Message>, model: Model) {
       ),
 
       h.form
-        .class("stack-form add-tx-form")
+        .class("stack-form subpanel-form")
         .on("submit", Message.SubmittedNewRule())
         .children(
           h.h3.children("Add Rule"),
@@ -197,7 +196,7 @@ export function renderCategoriesRulesView(h: Html.H<Message>, model: Model) {
           ? h.p.class("muted").children(
               "No merchant rules yet. Add one above to auto-categorize incoming Transactions.",
             )
-          : h.ul.class("tx-list").children(
+          : h.ul.class("rule-list").children(
               ...model.rules.map((rule, index) => {
                 const isEditing = model.editingRuleId === rule.id;
                 const cat = categoryById.get(rule.categoryId);
@@ -208,7 +207,7 @@ export function renderCategoriesRulesView(h: Html.H<Message>, model: Model) {
                   : "Unknown Category";
 
                 if (isEditing) {
-                  return h.li.class("account-card editing").children(
+                  return h.li.class("item-card editing").children(
                     h.form
                       .class("stack-form")
                       .on("submit", Message.SubmittedEditRule())
@@ -263,13 +262,11 @@ export function renderCategoriesRulesView(h: Html.H<Message>, model: Model) {
                   );
                 }
 
-                return h.li.class("tx-row rule-row").children(
-                  h.div.class("tx-info").children(
-                    h.div.class("tx-title-line").children(
-                      h.span
-                        .class("badge")
-                        .children(`#${index + 1}`),
-                      h.span.class("tx-merchant").children(rule.pattern),
+                return h.li.class("rule-row").children(
+                  h.div.class("rule-info").children(
+                    h.div.class("rule-title-line").children(
+                      h.span.class("badge").children(`#${index + 1}`),
+                      h.span.class("rule-pattern").children(rule.pattern),
                       h.span.class("badge").children(catLabel),
                     ),
                   ),

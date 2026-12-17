@@ -7,20 +7,13 @@ import {
   CreateTransactionInput,
   RecategorizeTransactionInput,
   ReorderRulesInput,
+  TransactionFilters,
   UpdateAccountInput,
   UpdateCategoryInput,
   UpdateRuleInput,
 } from "../domain/schemas.ts";
 import { ApiClient } from "./ApiClient.ts";
 import { Message } from "./model.ts";
-
-const TransactionFilterArgs = Schema.Struct({
-  month: Schema.optional(Schema.String),
-  accountId: Schema.optional(Schema.String),
-  categoryId: Schema.optional(Schema.String),
-  uncategorized: Schema.optional(Schema.Boolean),
-  search: Schema.optional(Schema.String),
-});
 
 export class LoadAccounts extends Command.Service<LoadAccounts>()(
   "dent/LoadAccounts",
@@ -103,7 +96,7 @@ export class LoadTransactions extends Command.Service<LoadTransactions>()(
 
 export class LoadAllTransactions extends Command.Service<LoadAllTransactions>()(
   "dent/LoadAllTransactions",
-  { args: TransactionFilterArgs, success: Message },
+  { args: TransactionFilters, success: Message },
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {

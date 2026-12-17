@@ -174,7 +174,9 @@ body {
 }
 
 .account-list,
-.tx-list {
+.item-list,
+.tx-list,
+.rule-list {
   list-style: none;
   margin: 0 0 18px;
   padding: 0;
@@ -183,7 +185,8 @@ body {
   gap: 8px;
 }
 
-.account-card {
+.account-card,
+.item-card {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -198,7 +201,8 @@ body {
   background: var(--surface-muted);
 }
 
-.account-card.editing {
+.account-card.editing,
+.item-card.editing {
   display: block;
   padding: 12px;
 }
@@ -227,7 +231,8 @@ body {
   min-width: 0;
 }
 
-.account-name {
+.account-name,
+.item-name {
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -260,7 +265,8 @@ body {
   color: var(--negative);
 }
 
-.tx-row {
+.tx-row,
+.rule-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -271,7 +277,8 @@ body {
   border-radius: 10px;
 }
 
-.tx-title-line {
+.tx-title-line,
+.rule-title-line {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -355,14 +362,16 @@ body {
   min-width: 0;
 }
 
-.tx-info {
+.tx-info,
+.rule-info {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.tx-merchant {
+.tx-merchant,
+.rule-pattern {
   font-weight: 600;
 }
 
@@ -379,12 +388,14 @@ body {
   border-top: 1px solid var(--border);
 }
 
-.account-card.editing .stack-form {
+.account-card.editing .stack-form,
+.item-card.editing .stack-form {
   padding-top: 0;
   border-top: 0;
 }
 
-.add-tx-form {
+.add-tx-form,
+.subpanel-form {
   margin-bottom: 18px;
   padding: 14px;
   border: 1px solid var(--border);

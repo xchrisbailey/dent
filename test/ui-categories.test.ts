@@ -8,12 +8,9 @@ import type {
   CategorizationRule,
   Category,
   Transaction,
+  TransactionFilters,
 } from "../src/domain/schemas.ts";
-import {
-  ApiClient,
-  type ApiClientShape,
-  type TransactionFilterQuery,
-} from "../src/ui/ApiClient.ts";
+import { ApiClient, type ApiClientShape } from "../src/ui/ApiClient.ts";
 import { DentApp, DentCommandsLive } from "../src/ui/DentApp.ts";
 
 function makeInMemoryApiClient(seed?: {
@@ -89,7 +86,7 @@ function makeInMemoryApiClient(seed?: {
       Effect.sync(() =>
         sortTx(transactions.filter((t) => t.accountId === accountId)),
       ),
-    listAllTransactions: (filters?: TransactionFilterQuery) =>
+    listAllTransactions: (filters?: TransactionFilters) =>
       Effect.sync(() => {
         let result = sortTx(transactions);
         if (filters?.month) {
@@ -433,6 +430,14 @@ describe("DentApp Categories, Filtering & Rules UI", () => {
           "cat-groceries",
         );
         yield* play.expect(Locator.text("Whole Foods Market")).toExist();
+
+        // Also recategorize inline from the Accounts tab
+        yield* play.click(HtmlLocator.role("button", { name: "Accounts" }));
+        yield* play.change(
+          HtmlLocator.label("Category for Trader Joe's", { exact: false }),
+          "cat-dining",
+        );
+        yield* play.expect(Locator.text("Manual")).toExist();
       }),
     );
   });
@@ -550,6 +555,33 @@ describe("DentApp Categories, Filtering & Rules UI", () => {
         );
         yield* play.expect(Locator.text("Whole Foods Market")).toExist();
         yield* play.expect(Locator.text("Blue Bottle Coffee")).toExist();
+      }),
+    );
+  });
+
+  test("editing a rule whose Category was archived normalizes to an active Category cleanly", async () => {
+    await runUiTest(
+      seedFixture(),
+      Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(DentApp, {});
+        yield* play.click(
+          HtmlLocator.role("button", { name: "Categories & Rules" }),
+        );
+
+        // Archive Groceries (which rule-1 "trader" currently points to)
+        yield* play.click(
+          HtmlLocator.role("button", { name: "Archive Groceries" }),
+        );
+
+        // Edit rule-1 pattern without manually touching the Category dropdown
+        yield* play.click(
+          HtmlLocator.role("button", { name: "Edit rule trader" }),
+        );
+        yield* play.type(HtmlLocator.label("Edit rule pattern"), "trader joes");
+        yield* play.click(HtmlLocator.role("button", { name: "Save rule" }));
+
+        yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
+        yield* play.expect(Locator.text("trader joes")).toExist();
       }),
     );
   });

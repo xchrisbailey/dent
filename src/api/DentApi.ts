@@ -22,6 +22,7 @@ import {
   ReorderRulesInput,
   RuleNotFoundError,
   Transaction,
+  TransactionFilters,
   TransactionNotFoundError,
   UpdateAccountInput,
   UpdateCategoryInput,
@@ -152,13 +153,7 @@ export const RulesGroup = HttpApiGroup.make("rules")
 export const TransactionsGroup = HttpApiGroup.make("transactions")
   .add(
     HttpApiEndpoint.get("listAll", "/transactions", {
-      query: {
-        month: Schema.optional(Schema.String),
-        accountId: Schema.optional(Schema.String),
-        categoryId: Schema.optional(Schema.String),
-        uncategorized: Schema.optional(Schema.Boolean),
-        search: Schema.optional(Schema.String),
-      },
+      query: TransactionFilters.fields,
       success: Schema.Array(Transaction),
       error: ApiValidationError,
     }),

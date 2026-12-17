@@ -6,6 +6,7 @@ import {
   type CategoryNotFoundError,
   type CreateTransactionInput,
   type Transaction,
+  type TransactionFilters,
   TransactionNotFoundError,
   type ValidationError,
 } from "../domain/schemas.ts";
@@ -17,14 +18,6 @@ import {
 } from "../domain/validation.ts";
 import { CategoryService } from "./CategoryService.ts";
 import { RuleService } from "./RuleService.ts";
-
-export interface TransactionFilters {
-  readonly month?: string | undefined;
-  readonly accountId?: string | undefined;
-  readonly categoryId?: string | undefined;
-  readonly uncategorized?: boolean | undefined;
-  readonly search?: string | undefined;
-}
 
 interface TransactionRow {
   readonly id: string;

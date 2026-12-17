@@ -34,12 +34,29 @@ export function parseDirection(raw: string): TxDirection {
   return raw === "inflow" ? "inflow" : "outflow";
 }
 
+export function getActiveCategories(
+  categories: ReadonlyArray<Category>,
+): ReadonlyArray<Category> {
+  return categories.filter((c) => c.archivedAt === null);
+}
+
+export function resolveDefaultRuleCategoryId(
+  current: string,
+  categories: ReadonlyArray<Category>,
+): string {
+  const active = getActiveCategories(categories);
+  if (active.some((c) => c.id === current)) {
+    return current;
+  }
+  return active[0]?.id ?? "";
+}
+
 export function renderCategorySelect(
   h: Html.H<Message>,
   tx: Transaction,
   categories: ReadonlyArray<Category>,
 ) {
-  const activeCategories = categories.filter((c) => c.archivedAt === null);
+  const activeCategories = getActiveCategories(categories);
   const currentArchived =
     tx.categoryId !== null
       ? categories.find(
