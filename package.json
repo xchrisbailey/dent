@@ -12,6 +12,8 @@
   "dependencies": {
     "@effect/platform-bun": "^4.2.1",
     "@effect/sql-sqlite-bun": "^4.2.1",
+    "@simplewebauthn/browser": "^14.2.0",
+    "@simplewebauthn/server": "^14.2.1",
     "effect": "^4.2.1"
   },
   "devDependencies": {

@@ -32,6 +32,40 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
       `CREATE INDEX IF NOT EXISTS idx_transactions_account_date ON transactions(account_id, date DESC, created_at DESC)`,
     ],
   },
+  {
+    id: 4,
+    name: "004_settings_passkeys_and_backups",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS app_settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS passkey_credentials (
+        id TEXT PRIMARY KEY,
+        public_key TEXT NOT NULL,
+        counter INTEGER NOT NULL DEFAULT 0,
+        transports TEXT NULL,
+        name TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        last_used_at TEXT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS webauthn_challenges (
+        id TEXT PRIMARY KEY,
+        challenge TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind IN ('registration', 'authentication')),
+        expires_at TEXT NOT NULL
+      )`,
+      `CREATE TABLE IF NOT EXISTS backup_runs (
+        id TEXT PRIMARY KEY,
+        filename TEXT NOT NULL,
+        size_bytes INTEGER NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('ok', 'error')),
+        error_message TEXT NULL,
+        created_at TEXT NOT NULL
+      )`,
+    ],
+  },
 ];
 
 export const runMigrations = Effect.gen(function* () {

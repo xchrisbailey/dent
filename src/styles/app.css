@@ -51,7 +51,23 @@ body {
 }
 
 .dent-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   margin-bottom: 16px;
+}
+
+.dent-nav {
+  display: flex;
+  gap: 8px;
+}
+
+.nav-active {
+  border-color: var(--accent) !important;
+  color: var(--accent) !important;
+  background: var(--surface-muted) !important;
 }
 
 .dent-title {
@@ -337,4 +353,65 @@ body {
   background: transparent;
   border-color: var(--border);
   color: var(--text);
+}
+
+.settings-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 16px;
+  align-items: start;
+}
+
+@media (min-width: 768px) {
+  .settings-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+}
+
+.passkey-list {
+  list-style: none;
+  margin: 12px 0 16px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.badge-active {
+  border-color: var(--positive);
+  color: var(--positive);
+}
+
+.backup-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.meta-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.login-wrap {
+  max-width: 440px;
+  margin: 48px auto 0;
+}
+
+.login-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.login-card h2 {
+  margin: 0;
 }

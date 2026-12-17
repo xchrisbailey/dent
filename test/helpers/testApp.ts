@@ -5,6 +5,9 @@ import { HttpRouter } from "effect/http";
 import { makeApiLayer } from "../../src/api/app.ts";
 import { makeDatabaseLayer } from "../../src/db/layer.ts";
 import { runMigrations } from "../../src/db/migrations.ts";
+import { makeStaticRoutesLayer } from "../../src/server/staticRoutes.ts";
+import type { WebAuthnVerifier } from "../../src/services/AuthService.ts";
+import type { AppConfigValues } from "../../src/services/SettingsService.ts";
 
 export interface TestApp {
   readonly handler: (request: Request) => Promise<Response>;
@@ -38,6 +41,12 @@ export function makeControllableClock(initialEpochMs = 1_765_000_000_000) {
 export async function makeTestApp(options?: {
   readonly initialTimeMs?: number;
   readonly dbFilename?: string;
+  readonly backupDir?: string;
+  readonly backupRetentionCount?: number;
+  readonly sessionSecret?: string;
+  readonly rpId?: string;
+  readonly origin?: string;
+  readonly webAuthnVerifier?: Layer.Layer<WebAuthnVerifier>;
 }): Promise<TestApp> {
   const { clock, setTime, advanceTime } = makeControllableClock(
     options?.initialTimeMs,
@@ -46,7 +55,21 @@ export async function makeTestApp(options?: {
   const migrationsLayer = Layer.effectDiscard(runMigrations).pipe(
     Layer.provide(dbLayer),
   );
-  const appLayer = makeApiLayer().pipe(
+  const config: AppConfigValues = {
+    backupDir: options?.backupDir,
+    backupRetentionCount: options?.backupRetentionCount,
+    sessionSecret: options?.sessionSecret,
+    rpId: options?.rpId,
+    origin: options?.origin,
+  };
+  const staticRoutes = makeStaticRoutesLayer({
+    clientJs: "// test app bundle",
+    stylesCss: "/* test styles */",
+  });
+  const appLayer = Layer.mergeAll(
+    makeApiLayer({ config, webAuthnVerifier: options?.webAuthnVerifier }),
+    staticRoutes,
+  ).pipe(
     Layer.provideMerge(migrationsLayer),
     Layer.provideMerge(dbLayer),
     Layer.provide(Layer.succeed(Clock.Clock, clock)),
@@ -81,14 +104,18 @@ export async function jsonRequest(
   method: string,
   path: string,
   body?: unknown,
-): Promise<{ status: number; data: any }> {
+  headers?: Record<string, string>,
+): Promise<{ status: number; data: any; headers: Headers }> {
   const request = new Request(`http://localhost${path}`, {
     method,
-    headers: body !== undefined ? { "content-type": "application/json" } : {},
+    headers: {
+      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...headers,
+    },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   const response = await app.handler(request);
   const text = await response.text();
   const data = text.length > 0 ? JSON.parse(text) : null;
-  return { status: response.status, data };
+  return { status: response.status, data, headers: response.headers };
 }
