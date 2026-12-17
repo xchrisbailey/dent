@@ -1,0 +1,22 @@
+{
+  "name": "dent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun run src/server/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "test:tear": "bunx tear test test/accounts.tear.ts --runs 100"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "^4.2.1",
+    "@effect/sql-sqlite-bun": "^4.2.1",
+    "effect": "^4.2.1"
+  },
+  "devDependencies": {
+    "@anomaly/tear": "^0.4.0",
+    "@types/bun": "latest",
+    "typescript": "latest"
+  }
+}
