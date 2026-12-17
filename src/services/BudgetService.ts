@@ -5,7 +5,6 @@ import { calculateMonthlyBudget } from "../domain/budget.ts";
 import {
   type BudgetTemplate,
   type BudgetTemplateCategory,
-  type Category,
   CategoryNotFoundError,
   type MonthlyBudget,
   type UpdateBudgetMonthOverrideInput,
@@ -13,15 +12,8 @@ import {
   ValidationError,
 } from "../domain/schemas.ts";
 import { validateCents, validateIsoMonth } from "../domain/validation.ts";
+import { CategoryService } from "./CategoryService.ts";
 import { rowToTransaction, type TransactionRow } from "./transactionRow.ts";
-
-interface CategoryRow {
-  readonly id: string;
-  readonly name: string;
-  readonly archived_at: string | null;
-  readonly created_at: string;
-  readonly updated_at: string;
-}
 
 interface BudgetTemplateRow {
   readonly expected_income_cents: number;
@@ -43,16 +35,6 @@ interface BudgetMonthCategoryOverrideRow {
   readonly limit_cents: number;
 }
 
-function rowToCategory(row: CategoryRow): Category {
-  return {
-    id: row.id,
-    name: row.name,
-    archivedAt: row.archived_at,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-  };
-}
-
 function validateNonNegativeCents(
   value: number,
   label: string,
@@ -68,36 +50,27 @@ function validateNonNegativeCents(
   });
 }
 
-function ensureUniqueCategoryIds(
-  categoryIds: ReadonlyArray<string>,
+function validateBudgetUpdateInputs(
+  expectedIncomeCents: number | null | undefined,
+  categoryItems: ReadonlyArray<{
+    readonly categoryId: string;
+    readonly limitCents: number | null;
+  }>,
 ): Effect.Effect<void, ValidationError> {
-  const seen = new Set<string>();
-  for (const id of categoryIds) {
-    if (seen.has(id)) {
-      return Effect.fail(
-        new ValidationError({
-          message: `Duplicate Category ID in budget update: ${id}`,
-        }),
-      );
-    }
-    seen.add(id);
-  }
-  return Effect.void;
-}
-
-function ensureCategoriesExist(
-  sql: SqlClient.SqlClient,
-  categoryIds: ReadonlyArray<string>,
-): Effect.Effect<void, CategoryNotFoundError | SqlError> {
   return Effect.gen(function* () {
-    if (categoryIds.length === 0) return;
-    const rows = yield* sql<{ readonly id: string }>`
-      SELECT id FROM categories
-    `;
-    const existing = new Set(rows.map((r) => r.id));
-    for (const id of categoryIds) {
-      if (!existing.has(id)) {
-        return yield* new CategoryNotFoundError({ categoryId: id });
+    if (expectedIncomeCents !== undefined && expectedIncomeCents !== null) {
+      yield* validateNonNegativeCents(expectedIncomeCents, "Expected income");
+    }
+    const seen = new Set<string>();
+    for (const item of categoryItems) {
+      if (seen.has(item.categoryId)) {
+        return yield* new ValidationError({
+          message: `Duplicate Category ID in budget update: ${item.categoryId}`,
+        });
+      }
+      seen.add(item.categoryId);
+      if (item.limitCents !== null) {
+        yield* validateNonNegativeCents(item.limitCents, "Category limit");
       }
     }
   });
@@ -130,14 +103,25 @@ export class BudgetService extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const clock = yield* Clock.Clock;
+      const categoryService = yield* CategoryService;
+
+      const ensureCategoriesExist = (categoryIds: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          if (categoryIds.length === 0) return;
+          const all = yield* categoryService.list({ includeArchived: true });
+          const existing = new Set(all.map((c) => c.id));
+          for (const id of categoryIds) {
+            if (!existing.has(id)) {
+              return yield* new CategoryNotFoundError({ categoryId: id });
+            }
+          }
+        });
 
       const loadCategoriesAndTemplate = () =>
         Effect.gen(function* () {
-          const categoryRows = yield* sql<CategoryRow>`
-            SELECT id, name, archived_at, created_at, updated_at
-            FROM categories
-            ORDER BY (archived_at IS NOT NULL) ASC, name COLLATE NOCASE ASC, rowid ASC
-          `;
+          const categories = yield* categoryService.list({
+            includeArchived: true,
+          });
           const templateRows = yield* sql<BudgetTemplateRow>`
             SELECT expected_income_cents, updated_at
             FROM budget_templates
@@ -149,7 +133,7 @@ export class BudgetService extends Context.Service<
           `;
 
           return {
-            categories: categoryRows.map(rowToCategory),
+            categories,
             expectedIncomeCents: templateRows[0]?.expected_income_cents ?? 0,
             updatedAt: templateRows[0]?.updated_at ?? null,
             templateCategories: templateCatRows.map((r) => ({
@@ -176,14 +160,14 @@ export class BudgetService extends Context.Service<
           );
           const rows: BudgetTemplateCategory[] = [];
           for (const cat of categories) {
-            const entry = byCatId.get(cat.id);
-            if (cat.archivedAt !== null && !entry) continue;
+            const templateCat = byCatId.get(cat.id);
+            if (cat.archivedAt !== null && !templateCat) continue;
             rows.push({
               categoryId: cat.id,
               categoryName: cat.name,
               archivedAt: cat.archivedAt,
-              limitCents: entry?.limitCents ?? 0,
-              isBuffer: entry?.isBuffer ?? false,
+              limitCents: templateCat?.limitCents ?? 0,
+              isBuffer: templateCat?.isBuffer ?? false,
             });
           }
           return {
@@ -197,29 +181,21 @@ export class BudgetService extends Context.Service<
 
       const updateTemplate = (input: UpdateBudgetTemplateInput) =>
         Effect.gen(function* () {
-          const expectedIncomeCents = yield* validateNonNegativeCents(
+          yield* validateBudgetUpdateInputs(
             input.expectedIncomeCents,
-            "Expected income",
+            input.categories,
           );
-          yield* ensureUniqueCategoryIds(
-            input.categories.map((c) => c.categoryId),
-          );
-          for (const item of input.categories) {
-            yield* validateNonNegativeCents(item.limitCents, "Category limit");
-          }
-
           const nowIso = new Date(yield* clock.currentTimeMillis).toISOString();
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               yield* ensureCategoriesExist(
-                sql,
                 input.categories.map((c) => c.categoryId),
               );
 
               yield* sql`
                 INSERT INTO budget_templates (id, expected_income_cents, updated_at)
-                VALUES (1, ${expectedIncomeCents}, ${nowIso})
+                VALUES (1, ${input.expectedIncomeCents}, ${nowIso})
                 ON CONFLICT(id) DO UPDATE SET
                   expected_income_cents = excluded.expected_income_cents,
                   updated_at = excluded.updated_at
@@ -298,36 +274,16 @@ export class BudgetService extends Context.Service<
       ) =>
         Effect.gen(function* () {
           const validMonth = yield* validateIsoMonth(month);
-
-          if (
-            input.expectedIncomeCents !== undefined &&
-            input.expectedIncomeCents !== null
-          ) {
-            yield* validateNonNegativeCents(
-              input.expectedIncomeCents,
-              "Expected income",
-            );
-          }
-
           const categoryOverrides = input.categoryOverrides ?? [];
-          yield* ensureUniqueCategoryIds(
-            categoryOverrides.map((c) => c.categoryId),
+          yield* validateBudgetUpdateInputs(
+            input.expectedIncomeCents,
+            categoryOverrides,
           );
-          for (const item of categoryOverrides) {
-            if (item.limitCents !== null) {
-              yield* validateNonNegativeCents(
-                item.limitCents,
-                "Category limit",
-              );
-            }
-          }
-
           const nowIso = new Date(yield* clock.currentTimeMillis).toISOString();
 
           return yield* sql.withTransaction(
             Effect.gen(function* () {
               yield* ensureCategoriesExist(
-                sql,
                 categoryOverrides.map((c) => c.categoryId),
               );
 

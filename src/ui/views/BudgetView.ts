@@ -113,9 +113,12 @@ function renderBudgetSummaryCard(
           .class("summary-value amount positive")
           .children(formatCents(budget.actualIncomeCents)),
         h.span
-          .class("muted")
+          .class(
+            "muted amount",
+            budget.anomalies.incomeVarianceCents >= 0 ? "positive" : "negative",
+          )
           .children(
-            `Category budgets: ${formatCents(budget.totalCategoryBudgetsCents)}`,
+            `vs. expected: ${formatSignedCents(budget.anomalies.incomeVarianceCents)}`,
           ),
       ),
 
@@ -130,7 +133,7 @@ function renderBudgetSummaryCard(
         h.span
           .class("muted")
           .children(
-            `Buffer held back: ${formatCents(budget.bufferHoldbackCents)}`,
+            `Category budgets: ${formatCents(budget.totalCategoryBudgetsCents)}`,
           ),
       ),
 
@@ -147,6 +150,13 @@ function renderBudgetSummaryCard(
           .children(
             `Variance: ${formatSignedCents(budget.surplusVarianceCents)}`,
           ),
+        budget.bufferHoldbackCents > 0
+          ? h.span
+              .class("muted")
+              .children(
+                `Buffer held back: ${formatCents(budget.bufferHoldbackCents)}`,
+              )
+          : "",
       ),
     ),
 
@@ -157,6 +167,18 @@ function renderBudgetSummaryCard(
             `${budget.transferCount} ${budget.transferCount === 1 ? "Transfer" : "Transfers"} excluded from spending and income.`,
           )
       : "",
+  );
+}
+
+function renderAnomalyItem(
+  h: Html.H<Message>,
+  label: string,
+  valueText: string,
+  amountClass?: string,
+) {
+  return h.li.class("anomaly-item").children(
+    h.span.class("anomaly-label").children(label),
+    h.span.class("amount", amountClass ?? false).children(valueText),
   );
 }
 
@@ -177,48 +199,34 @@ function renderAnomaliesCard(h: Html.H<Message>, budget: MonthlyBudget) {
       h.div.class("panel-head").children(h.h3.children("Attention & Anomalies")),
       h.ul.class("anomaly-list").children(
         hasUncategorized
-          ? h.li.class("anomaly-item").children(
-              h.span.class("anomaly-label").children("Uncategorized spending"),
-              h.span
-                .class("amount negative")
-                .children(
-                  `${anomalies.uncategorizedTransactionCount} Transaction(s) · ${formatCents(anomalies.uncategorizedSpendingCents)}`,
-                ),
+          ? renderAnomalyItem(
+              h,
+              "Uncategorized spending",
+              `${anomalies.uncategorizedTransactionCount} Transaction(s) · ${formatCents(anomalies.uncategorizedSpendingCents)}`,
+              "negative",
             )
           : "",
         hasIncomeVariance
-          ? h.li.class("anomaly-item").children(
-              h.span.class("anomaly-label").children("Income variance"),
-              h.span
-                .class(
-                  "amount",
-                  anomalies.incomeVarianceCents >= 0 ? "positive" : "negative",
-                )
-                .children(formatSignedCents(anomalies.incomeVarianceCents)),
+          ? renderAnomalyItem(
+              h,
+              "Income variance",
+              formatSignedCents(anomalies.incomeVarianceCents),
+              anomalies.incomeVarianceCents >= 0 ? "positive" : "negative",
             )
           : "",
         anomalies.positiveSpendingCount > 0
-          ? h.li.class("anomaly-item").children(
-              h.span
-                .class("anomaly-label")
-                .children("Positive spending Transactions"),
-              h.span
-                .class("amount")
-                .children(
-                  `${anomalies.positiveSpendingCount} Transaction(s) · ${formatCents(anomalies.positiveSpendingCents)}`,
-                ),
+          ? renderAnomalyItem(
+              h,
+              "Positive spending Transactions",
+              `${anomalies.positiveSpendingCount} Transaction(s) · ${formatCents(anomalies.positiveSpendingCents)}`,
             )
           : "",
         anomalies.negativeIncomeCount > 0
-          ? h.li.class("anomaly-item").children(
-              h.span
-                .class("anomaly-label")
-                .children("Negative income Transactions"),
-              h.span
-                .class("amount negative")
-                .children(
-                  `${anomalies.negativeIncomeCount} Transaction(s) · ${formatCents(anomalies.negativeIncomeCents)}`,
-                ),
+          ? renderAnomalyItem(
+              h,
+              "Negative income Transactions",
+              `${anomalies.negativeIncomeCount} Transaction(s) · ${formatCents(anomalies.negativeIncomeCents)}`,
+              "negative",
             )
           : "",
       ),

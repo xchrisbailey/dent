@@ -123,6 +123,7 @@ export function makeApiLayer(options?: ApiLayerOptions) {
 
   const CategoryLive = CategoryService.layer;
   const RuleLive = RuleService.layer.pipe(Layer.provideMerge(CategoryLive));
+  const BudgetLive = BudgetService.layer.pipe(Layer.provideMerge(CategoryLive));
   const TransactionLive = TransactionService.layer.pipe(
     Layer.provideMerge(RuleLive),
   );
@@ -130,7 +131,7 @@ export function makeApiLayer(options?: ApiLayerOptions) {
     AccountService.layer,
     TransactionLive,
     TransferService.layer,
-    BudgetService.layer,
+    BudgetLive,
     SettingsLive,
     AuthLive,
     BackupLive,

@@ -121,13 +121,34 @@ function templateToDrafts(
   }));
 }
 
+function applyBudgetTemplate(template: BudgetTemplate) {
+  return {
+    budgetTemplate: template,
+    templateIncomeInput: formatCentsForInput(template.expectedIncomeCents),
+    templateCategoryDrafts: templateToDrafts(template),
+  };
+}
+
+function activeBudgetMonth(model: Model): string {
+  return model.monthlyBudget?.month ?? model.budgetMonth;
+}
+
+function refreshBudget<E, R, L>(
+  step: Component.Step<Model, Message, E, R, L>,
+) {
+  return step.run(
+    LoadBudgetTemplate.make(),
+    LoadMonthlyBudget.make({ month: activeBudgetMonth(step.model) }),
+  );
+}
+
 function refreshAfterTransactionChange<E, R, L>(
   step: Component.Step<Model, Message, E, R, L>,
 ) {
   const next = step
     .run(LoadTransferCandidates.make())
     .run(LoadSpendingSummary.make({ month: step.model.summaryMonth }))
-    .run(LoadMonthlyBudget.make({ month: step.model.budgetMonth }));
+    .run(LoadMonthlyBudget.make({ month: activeBudgetMonth(step.model) }));
   const txCmds = refreshTransactionsForTab(next.model);
   return txCmds.length > 0 ? next.run(...txCmds) : next;
 }
@@ -181,10 +202,7 @@ export const DentApp = Html.component({
           return next.run(LoadBackupStatus.make());
         }
         if (tab === "budget") {
-          return next.run(
-            LoadBudgetTemplate.make(),
-            LoadMonthlyBudget.make({ month: next.model.budgetMonth }),
-          );
+          return refreshBudget(next);
         }
         if (tab === "transactions") {
           return next.run(
@@ -580,7 +598,7 @@ export const DentApp = Html.component({
             transaction,
           ]),
           error: null,
-        }).run(LoadMonthlyBudget.make({ month: $.model.budgetMonth })),
+        }).run(LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) })),
 
       RequestedConfirmTransfer: ({ transactionId, counterpartId }) =>
         $.evolve({ error: null }).run(
@@ -711,17 +729,16 @@ export const DentApp = Html.component({
 
       CreatedCategory: ({ category }) => {
         const nextCategories = [...$.model.categories, category];
-        return $.evolve({
-          categories: nextCategories,
-          newCategoryName: "",
-          newRuleCategoryId: resolveDefaultRuleCategoryId(
-            $.model.newRuleCategoryId,
-            nextCategories,
-          ),
-          error: null,
-        }).run(
-          LoadBudgetTemplate.make(),
-          LoadMonthlyBudget.make({ month: $.model.budgetMonth }),
+        return refreshBudget(
+          $.evolve({
+            categories: nextCategories,
+            newCategoryName: "",
+            newRuleCategoryId: resolveDefaultRuleCategoryId(
+              $.model.newRuleCategoryId,
+              nextCategories,
+            ),
+            error: null,
+          }),
         );
       },
 
@@ -764,17 +781,16 @@ export const DentApp = Html.component({
         const nextCategories = $.model.categories.map((c) =>
           c.id === category.id ? category : c,
         );
-        return $.evolve({
-          categories: nextCategories,
-          editingCategoryId: null,
-          newRuleCategoryId: resolveDefaultRuleCategoryId(
-            $.model.newRuleCategoryId,
-            nextCategories,
-          ),
-          error: null,
-        }).run(
-          LoadBudgetTemplate.make(),
-          LoadMonthlyBudget.make({ month: $.model.budgetMonth }),
+        return refreshBudget(
+          $.evolve({
+            categories: nextCategories,
+            editingCategoryId: null,
+            newRuleCategoryId: resolveDefaultRuleCategoryId(
+              $.model.newRuleCategoryId,
+              nextCategories,
+            ),
+            error: null,
+          }),
         );
       },
 
@@ -891,17 +907,13 @@ export const DentApp = Html.component({
         const next = $.evolve({
           notice: `Applied rules to ${updatedCount} ${noun}.`,
           error: null,
-        }).run(LoadMonthlyBudget.make({ month: $.model.budgetMonth }));
+        }).run(LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) }));
         const refresh = refreshTransactionsForTab(next.model);
         return refresh.length > 0 ? next.run(...refresh) : next;
       },
 
       LoadedBudgetTemplate: ({ template }) =>
-        $.evolve({
-          budgetTemplate: template,
-          templateIncomeInput: formatCentsForInput(template.expectedIncomeCents),
-          templateCategoryDrafts: templateToDrafts(template),
-        }),
+        $.evolve(applyBudgetTemplate(template)),
 
       LoadedMonthlyBudget: ({ budget }) =>
         $.evolve({
@@ -912,11 +924,15 @@ export const DentApp = Html.component({
 
       UpdatedBudgetMonth: ({ value }) => {
         const trimmed = value.trim();
-        const next = $.evolve({ budgetMonth: value, error: null });
         if (isValidIsoMonth(trimmed)) {
-          return next.run(LoadMonthlyBudget.make({ month: trimmed }));
+          return $.evolve({
+            budgetMonth: value,
+            editingMonthIncome: false,
+            editingMonthCategoryId: null,
+            error: null,
+          }).run(LoadMonthlyBudget.make({ month: trimmed }));
         }
-        return next;
+        return $.evolve({ budgetMonth: value, error: null });
       },
 
       UpdatedTemplateIncomeInput: ({ value }) =>
@@ -975,12 +991,10 @@ export const DentApp = Html.component({
 
       SavedBudgetTemplate: ({ template }) =>
         $.evolve({
-          budgetTemplate: template,
-          templateIncomeInput: formatCentsForInput(template.expectedIncomeCents),
-          templateCategoryDrafts: templateToDrafts(template),
+          ...applyBudgetTemplate(template),
           notice: "Saved default Budget template.",
           error: null,
-        }).run(LoadMonthlyBudget.make({ month: $.model.budgetMonth })),
+        }).run(LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) })),
 
       StartedEditMonthIncomeOverride: () => {
         const current = $.model.monthlyBudget?.effectiveExpectedIncomeCents ?? 0;
@@ -1006,7 +1020,7 @@ export const DentApp = Html.component({
         }
         return $.evolve({ error: null }).run(
           UpdateBudgetMonthOverrideCmd.make({
-            month: $.model.budgetMonth,
+            month: activeBudgetMonth($.model),
             input: { expectedIncomeCents: cents },
           }),
         );
@@ -1015,7 +1029,7 @@ export const DentApp = Html.component({
       ClearedMonthIncomeOverride: () =>
         $.evolve({ error: null }).run(
           UpdateBudgetMonthOverrideCmd.make({
-            month: $.model.budgetMonth,
+            month: activeBudgetMonth($.model),
             input: { expectedIncomeCents: null },
           }),
         ),
@@ -1050,7 +1064,7 @@ export const DentApp = Html.component({
         }
         return $.evolve({ error: null }).run(
           UpdateBudgetMonthOverrideCmd.make({
-            month: $.model.budgetMonth,
+            month: activeBudgetMonth($.model),
             input: {
               categoryOverrides: [{ categoryId, limitCents }],
             },
@@ -1061,7 +1075,7 @@ export const DentApp = Html.component({
       ClearedMonthCategoryOverride: ({ categoryId }) =>
         $.evolve({ error: null }).run(
           UpdateBudgetMonthOverrideCmd.make({
-            month: $.model.budgetMonth,
+            month: activeBudgetMonth($.model),
             input: {
               categoryOverrides: [{ categoryId, limitCents: null }],
             },

@@ -1,12 +1,17 @@
 import type {
   BudgetAnomalies,
-  BudgetTemplateCategoryInput,
   BudgetUnusualTransaction,
   Category,
   MonthlyBudget,
   MonthlyBudgetCategory,
   Transaction,
 } from "./schemas.ts";
+
+export interface BudgetTemplateCategoryRecord {
+  readonly categoryId: string;
+  readonly limitCents: number;
+  readonly isBuffer: boolean;
+}
 
 export interface BudgetCategoryOverrideRecord {
   readonly categoryId: string;
@@ -18,7 +23,7 @@ export interface CalculateMonthlyBudgetInput {
   readonly defaultExpectedIncomeCents: number;
   readonly overrideExpectedIncomeCents: number | null;
   readonly categories: ReadonlyArray<Category>;
-  readonly templateCategories: ReadonlyArray<BudgetTemplateCategoryInput>;
+  readonly templateCategories: ReadonlyArray<BudgetTemplateCategoryRecord>;
   readonly categoryOverrides: ReadonlyArray<BudgetCategoryOverrideRecord>;
   readonly transactions: ReadonlyArray<Transaction>;
   readonly minimumDebtPaymentsCents?: number;

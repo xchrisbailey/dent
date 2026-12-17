@@ -52,13 +52,13 @@ function makeBudgetUiApiClient(seed: {
       categories: categories
         .filter((c) => c.archivedAt === null || byId.has(c.id))
         .map((c) => {
-          const entry = byId.get(c.id);
+          const templateCat = byId.get(c.id);
           return {
             categoryId: c.id,
             categoryName: c.name,
             archivedAt: c.archivedAt,
-            limitCents: entry?.limitCents ?? 0,
-            isBuffer: entry?.isBuffer ?? false,
+            limitCents: templateCat?.limitCents ?? 0,
+            isBuffer: templateCat?.isBuffer ?? false,
           };
         }),
     };
