@@ -249,6 +249,16 @@ export class ValidationError extends Schema.TaggedError<ValidationError>()(
   { message: Schema.String },
 ) {}
 
+export class DebtNotFoundError extends Schema.TaggedError<DebtNotFoundError>()(
+  "DebtNotFoundError",
+  { debtId: Schema.String, message: Schema.String },
+) {}
+
+export class DebtAccountAlreadyLinkedError extends Schema.TaggedError<DebtAccountAlreadyLinkedError>()(
+  "DebtAccountAlreadyLinkedError",
+  { accountId: Schema.String, message: Schema.String },
+) {}
+
 export class UnauthorizedError extends Schema.TaggedError<UnauthorizedError>()(
   "UnauthorizedError",
   { message: Schema.String },
@@ -431,3 +441,122 @@ export const MonthlyBudget = Schema.Struct({
   anomalies: BudgetAnomalies,
 });
 export type MonthlyBudget = typeof MonthlyBudget.Type;
+
+export const DebtStatus = Schema.Literals(["active", "paid_off"]);
+export type DebtStatus = typeof DebtStatus.Type;
+
+export const PayoffStrategy = Schema.Literals(["avalanche", "snowball"]);
+export type PayoffStrategy = typeof PayoffStrategy.Type;
+
+export const Debt = Schema.Struct({
+  id: Schema.String,
+  name: Schema.String,
+  accountId: Schema.NullOr(Schema.String),
+  balanceCents: Cents,
+  aprBps: Schema.Int,
+  minimumPaymentCents: Cents,
+  dueDay: Schema.Int,
+  status: DebtStatus,
+  paidOffAt: Schema.NullOr(Schema.String),
+  createdAt: Schema.String,
+  updatedAt: Schema.String,
+});
+export type Debt = typeof Debt.Type;
+
+export const CreateDebtInput = Schema.Struct({
+  name: Schema.String,
+  accountId: Schema.optional(Schema.NullOr(Schema.String)),
+  balanceCents: Schema.optional(Cents),
+  aprBps: Schema.Int,
+  minimumPaymentCents: Cents,
+  dueDay: Schema.Int,
+});
+export type CreateDebtInput = typeof CreateDebtInput.Type;
+
+export const UpdateDebtInput = Schema.Struct({
+  name: Schema.optional(Schema.String),
+  accountId: Schema.optional(Schema.NullOr(Schema.String)),
+  balanceCents: Schema.optional(Cents),
+  aprBps: Schema.optional(Schema.Int),
+  minimumPaymentCents: Schema.optional(Cents),
+  dueDay: Schema.optional(Schema.Int),
+  status: Schema.optional(DebtStatus),
+});
+export type UpdateDebtInput = typeof UpdateDebtInput.Type;
+
+export const PayoffDebtAllocation = Schema.Struct({
+  debtId: Schema.String,
+  debtName: Schema.String,
+  startingBalanceCents: Cents,
+  interestCents: Cents,
+  minimumPaymentCents: Cents,
+  extraPaymentCents: Cents,
+  totalPaymentCents: Cents,
+  endingBalanceCents: Cents,
+  paidOff: Schema.Boolean,
+});
+export type PayoffDebtAllocation = typeof PayoffDebtAllocation.Type;
+
+export const PayoffMonthEntry = Schema.Struct({
+  monthIndex: Schema.Int,
+  month: Schema.String,
+  startingBalanceCents: Cents,
+  interestCents: Cents,
+  minimumPaymentsCents: Cents,
+  extraPaymentCents: Cents,
+  totalPaymentCents: Cents,
+  endingBalanceCents: Cents,
+  debts: Schema.Array(PayoffDebtAllocation),
+});
+export type PayoffMonthEntry = typeof PayoffMonthEntry.Type;
+
+export const PayoffOrderItem = Schema.Struct({
+  debtId: Schema.String,
+  debtName: Schema.String,
+  aprBps: Schema.Int,
+  startingBalanceCents: Cents,
+  paidOffMonth: Schema.String,
+  monthsToPayoff: Schema.Int,
+  totalInterestCents: Cents,
+  totalPaidCents: Cents,
+});
+export type PayoffOrderItem = typeof PayoffOrderItem.Type;
+
+export const PayoffStrategySummary = Schema.Struct({
+  strategy: PayoffStrategy,
+  debtFreeDate: Schema.NullOr(Schema.String),
+  monthsToPayoff: Schema.NullOr(Schema.Int),
+  totalStartingBalanceCents: Cents,
+  totalInterestCents: Cents,
+  totalPaidCents: Cents,
+  payoffOrder: Schema.Array(PayoffOrderItem),
+  warnings: Schema.Array(Schema.String),
+});
+export type PayoffStrategySummary = typeof PayoffStrategySummary.Type;
+
+export const PayoffComparison = Schema.Struct({
+  avalanche: PayoffStrategySummary,
+  snowball: PayoffStrategySummary,
+  interestSavedByAvalancheCents: Cents,
+  monthsSavedByAvalanche: Schema.NullOr(Schema.Int),
+});
+export type PayoffComparison = typeof PayoffComparison.Type;
+
+export const PayoffPlan = Schema.Struct({
+  strategy: PayoffStrategy,
+  month: Schema.String,
+  monthlySurplusCents: Cents,
+  windfallCents: Cents,
+  activeDebtCount: Schema.Int,
+  totalDebtBalanceCents: Cents,
+  totalMinimumPaymentsCents: Cents,
+  debtFreeDate: Schema.NullOr(Schema.String),
+  monthsToPayoff: Schema.NullOr(Schema.Int),
+  totalInterestCents: Cents,
+  totalPaidCents: Cents,
+  payoffOrder: Schema.Array(PayoffOrderItem),
+  monthlySchedule: Schema.Array(PayoffMonthEntry),
+  warnings: Schema.Array(Schema.String),
+  comparison: PayoffComparison,
+});
+export type PayoffPlan = typeof PayoffPlan.Type;

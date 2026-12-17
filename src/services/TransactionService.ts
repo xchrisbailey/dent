@@ -17,6 +17,7 @@ import {
   validateNonEmptyText,
 } from "../domain/validation.ts";
 import { CategoryService } from "./CategoryService.ts";
+import { syncLinkedDebtFromAccountWithSql } from "./debtSync.ts";
 import { RuleService } from "./RuleService.ts";
 import {
   ensureAccountExistsWithSql,
@@ -164,6 +165,7 @@ export class TransactionService extends Context.Service<
                     updated_at = ${nowIso}
                 WHERE id = ${accountId}
               `;
+              yield* syncLinkedDebtFromAccountWithSql(sql, accountId, nowIso);
               yield* detectCandidatesWithSql(sql);
               const refreshedRows = yield* sql<TransactionRow>`
                 SELECT id, account_id, date, merchant, amount_cents, category_id, category_user_modified, kind, kind_user_modified, linked_transfer_id, transfer_candidate_id, created_at

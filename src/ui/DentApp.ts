@@ -1,7 +1,12 @@
 import { type Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { parseCsvRaw, suggestCsvMapping } from "../domain/importParsers.ts";
-import { formatCentsForInput, parseUsdToCents } from "../domain/money.ts";
+import {
+  formatBpsForInput,
+  formatCentsForInput,
+  parsePercentToBps,
+  parseUsdToCents,
+} from "../domain/money.ts";
 import type {
   AuthStatus,
   BackupStatus,
@@ -15,6 +20,7 @@ import {
   ConfirmTransferCmd,
   CreateAccountCmd,
   CreateCategoryCmd,
+  CreateDebtCmd,
   CreateRuleCmd,
   CreateTransactionCmd,
   DeleteRuleCmd,
@@ -27,7 +33,9 @@ import {
   LoadBackupStatus,
   LoadBudgetTemplate,
   LoadCategories,
+  LoadDebts,
   LoadMonthlyBudget,
+  LoadPayoffPlan,
   LoadRules,
   LoadSpendingSummary,
   LoadTransactions,
@@ -45,6 +53,7 @@ import {
   UpdateBudgetMonthOverrideCmd,
   UpdateBudgetTemplateCmd,
   UpdateCategoryCmd,
+  UpdateDebtCmd,
   UpdateRuleCmd,
   UpdateTransactionKindCmd,
 } from "./commands.ts";
@@ -60,6 +69,7 @@ import {
 import { renderAccountsView } from "./views/AccountsView.ts";
 import { renderBudgetView } from "./views/BudgetView.ts";
 import { renderCategoriesRulesView } from "./views/CategoriesRulesView.ts";
+import { renderDebtsView } from "./views/DebtsView.ts";
 import { renderImportView } from "./views/ImportView.ts";
 import { renderLoginView, renderSettingsView } from "./views/SettingsView.ts";
 import { resolveDefaultRuleCategoryId } from "./views/shared.ts";
@@ -142,6 +152,97 @@ function activeBudgetMonth(model: Model): string {
   return model.monthlyBudget?.month ?? model.budgetMonth;
 }
 
+function parseWindfallCents(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return 0;
+  const parsed = parseUsdToCents(trimmed);
+  if (parsed === null || parsed < 0) return null;
+  return parsed;
+}
+
+function parseDueDayInput(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const day = Number(trimmed);
+  return Number.isSafeInteger(day) && day >= 1 && day <= 31 ? day : null;
+}
+
+function makeLoadPayoffPlanCmd(model: Model) {
+  return LoadPayoffPlan.make({
+    strategy: model.payoffStrategy,
+    windfallCents: parseWindfallCents(model.payoffWindfallInput) ?? 0,
+    month: activeBudgetMonth(model),
+  });
+}
+
+function parseDebtFormFields(fields: {
+  readonly name: string;
+  readonly accountId: string;
+  readonly balance: string;
+  readonly apr: string;
+  readonly minimum: string;
+  readonly dueDay: string;
+}):
+  | {
+      readonly ok: true;
+      readonly value: {
+        readonly name: string;
+        readonly accountId: string | null;
+        readonly balanceCents?: number;
+        readonly aprBps: number;
+        readonly minimumPaymentCents: number;
+        readonly dueDay: number;
+      };
+    }
+  | { readonly ok: false; readonly error: string } {
+  const name = fields.name.trim();
+  if (name.length === 0) {
+    return { ok: false, error: "Debt name cannot be empty." };
+  }
+  const aprBps = parsePercentToBps(fields.apr);
+  if (aprBps === null) {
+    return {
+      ok: false,
+      error: "APR must be a non-negative percentage (e.g. 18.99).",
+    };
+  }
+  const minimumPaymentCents = parseUsdToCents(fields.minimum);
+  if (minimumPaymentCents === null || minimumPaymentCents < 0) {
+    return {
+      ok: false,
+      error: "Minimum monthly payment must be a non-negative USD amount.",
+    };
+  }
+  const dueDay = parseDueDayInput(fields.dueDay);
+  if (dueDay === null) {
+    return { ok: false, error: "Due day must be an integer between 1 and 31." };
+  }
+  const accountId =
+    fields.accountId.trim().length > 0 ? fields.accountId.trim() : null;
+  let balanceCents: number | undefined;
+  if (accountId === null) {
+    const parsedBalance = parseUsdToCents(fields.balance);
+    if (parsedBalance === null || parsedBalance < 0) {
+      return {
+        ok: false,
+        error: "Principal balance must be a non-negative USD amount.",
+      };
+    }
+    balanceCents = parsedBalance;
+  }
+  return {
+    ok: true,
+    value: {
+      name,
+      accountId,
+      ...(balanceCents !== undefined ? { balanceCents } : {}),
+      aprBps,
+      minimumPaymentCents,
+      dueDay,
+    },
+  };
+}
+
 function refreshBudget<E, R, L>(
   step: Component.Step<Model, Message, E, R, L>,
 ) {
@@ -157,7 +258,9 @@ function refreshAfterTransactionChange<E, R, L>(
   const next = step
     .run(LoadTransferCandidates.make())
     .run(LoadSpendingSummary.make({ month: step.model.summaryMonth }))
-    .run(LoadMonthlyBudget.make({ month: activeBudgetMonth(step.model) }));
+    .run(LoadMonthlyBudget.make({ month: activeBudgetMonth(step.model) }))
+    .run(LoadDebts.make())
+    .run(makeLoadPayoffPlanCmd(step.model));
   const txCmds = refreshTransactionsForTab(next.model);
   return txCmds.length > 0 ? next.run(...txCmds) : next;
 }
@@ -251,6 +354,7 @@ export const DentApp = Html.component({
           loadingCategories: !locked,
           loadingRules: !locked,
           loadingBudget: !locked,
+          loadingDebts: !locked,
         });
         return locked
           ? next
@@ -262,6 +366,8 @@ export const DentApp = Html.component({
               LoadSpendingSummary.make({ month: next.model.summaryMonth }),
               LoadBudgetTemplate.make(),
               LoadMonthlyBudget.make({ month: next.model.budgetMonth }),
+              LoadDebts.make(),
+              makeLoadPayoffPlanCmd(next.model),
             );
       },
 
@@ -281,6 +387,9 @@ export const DentApp = Html.component({
         }
         if (tab === "budget") {
           return refreshBudget(next);
+        }
+        if (tab === "debts") {
+          return next.run(LoadDebts.make(), makeLoadPayoffPlanCmd(next.model));
         }
         if (tab === "transactions") {
           return next.run(
@@ -352,6 +461,7 @@ export const DentApp = Html.component({
           loadingCategories: true,
           loadingRules: true,
           loadingBudget: true,
+          loadingDebts: true,
           error: null,
         }).run(
           LoadAccounts.make(),
@@ -361,6 +471,8 @@ export const DentApp = Html.component({
           LoadSpendingSummary.make({ month: $.model.summaryMonth }),
           LoadBudgetTemplate.make(),
           LoadMonthlyBudget.make({ month: $.model.budgetMonth }),
+          LoadDebts.make(),
+          makeLoadPayoffPlanCmd($.model),
         ),
 
       ClickedLogout: () =>
@@ -383,6 +495,9 @@ export const DentApp = Html.component({
           budgetTemplate: null,
           monthlyBudget: null,
           templateCategoryDrafts: [],
+          debts: [],
+          payoffPlan: null,
+          editingDebtId: null,
           selectedAccountId: null,
           backupStatus: null,
           busyPasskey: false,
@@ -505,6 +620,7 @@ export const DentApp = Html.component({
           loadingCategories: false,
           loadingRules: false,
           loadingBudget: false,
+          loadingDebts: false,
           busyPasskey: false,
           busyBackup: false,
           importing: false,
@@ -605,7 +721,7 @@ export const DentApp = Html.component({
           ),
           editingAccountId: null,
           error: null,
-        }),
+        }).run(LoadDebts.make(), makeLoadPayoffPlanCmd($.model)),
 
       UpdatedNewTxDate: ({ value }) =>
         $.evolve({ newTxDate: value, error: null }),
@@ -1213,6 +1329,8 @@ export const DentApp = Html.component({
           LoadTransferCandidates.make(),
           LoadSpendingSummary.make({ month: $.model.summaryMonth }),
           LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) }),
+          LoadDebts.make(),
+          makeLoadPayoffPlanCmd($.model),
         ),
 
       ClearedImport: () =>
@@ -1226,7 +1344,10 @@ export const DentApp = Html.component({
           ...applyBudgetTemplate(template),
           notice: "Saved default Budget template.",
           error: null,
-        }).run(LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) })),
+        }).run(
+          LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) }),
+          makeLoadPayoffPlanCmd($.model),
+        ),
 
       StartedEditMonthIncomeOverride: () => {
         const current = $.model.monthlyBudget?.effectiveExpectedIncomeCents ?? 0;
@@ -1320,7 +1441,149 @@ export const DentApp = Html.component({
           editingMonthIncome: false,
           editingMonthCategoryId: null,
           error: null,
+        }).run(makeLoadPayoffPlanCmd($.model)),
+
+      LoadedDebts: ({ debts }) =>
+        $.evolve({
+          debts,
+          loadingDebts: false,
         }),
+
+      LoadedPayoffPlan: ({ plan }) =>
+        $.evolve({
+          payoffPlan: plan,
+          loadingDebts: false,
+        }),
+
+      SelectedPayoffStrategy: ({ strategy }) => {
+        const next = $.evolve({ payoffStrategy: strategy, error: null });
+        return next.run(makeLoadPayoffPlanCmd(next.model));
+      },
+
+      UpdatedPayoffWindfallInput: ({ value }) => {
+        const windfallCents = parseWindfallCents(value);
+        if (windfallCents === null) {
+          return $.evolve({
+            payoffWindfallInput: value,
+            error: "Windfall must be a non-negative USD amount (e.g. 500.00).",
+          });
+        }
+        const next = $.evolve({ payoffWindfallInput: value, error: null });
+        return next.run(makeLoadPayoffPlanCmd(next.model));
+      },
+
+      UpdatedNewDebtName: ({ value }) =>
+        $.evolve({ newDebtName: value, error: null }),
+      UpdatedNewDebtAccountId: ({ value }) =>
+        $.evolve({ newDebtAccountId: value, error: null }),
+      UpdatedNewDebtBalance: ({ value }) =>
+        $.evolve({ newDebtBalance: value, error: null }),
+      UpdatedNewDebtApr: ({ value }) =>
+        $.evolve({ newDebtApr: value, error: null }),
+      UpdatedNewDebtMinimum: ({ value }) =>
+        $.evolve({ newDebtMinimum: value, error: null }),
+      UpdatedNewDebtDueDay: ({ value }) =>
+        $.evolve({ newDebtDueDay: value, error: null }),
+
+      SubmittedNewDebt: () => {
+        const parsed = parseDebtFormFields({
+          name: $.model.newDebtName,
+          accountId: $.model.newDebtAccountId,
+          balance: $.model.newDebtBalance,
+          apr: $.model.newDebtApr,
+          minimum: $.model.newDebtMinimum,
+          dueDay: $.model.newDebtDueDay,
+        });
+        if (!parsed.ok) {
+          return $.evolve({ error: parsed.error });
+        }
+        return $.evolve({ error: null, notice: null }).run(
+          CreateDebtCmd.make(parsed.value),
+        );
+      },
+
+      CreatedDebt: ({ debt }) =>
+        $.evolve({
+          debts: [...$.model.debts, debt],
+          newDebtName: "",
+          newDebtAccountId: "",
+          newDebtBalance: "",
+          newDebtApr: "",
+          newDebtMinimum: "",
+          newDebtDueDay: "15",
+          error: null,
+        }).run(
+          makeLoadPayoffPlanCmd($.model),
+          LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) }),
+        ),
+
+      StartedEditDebt: ({ debt }) =>
+        $.evolve({
+          editingDebtId: debt.id,
+          editDebtName: debt.name,
+          editDebtAccountId: debt.accountId ?? "",
+          editDebtBalance: formatCentsForInput(debt.balanceCents),
+          editDebtApr: formatBpsForInput(debt.aprBps),
+          editDebtMinimum: formatCentsForInput(debt.minimumPaymentCents),
+          editDebtDueDay: String(debt.dueDay),
+          error: null,
+        }),
+
+      CancelledEditDebt: () => $.evolve({ editingDebtId: null, error: null }),
+      UpdatedEditDebtName: ({ value }) =>
+        $.evolve({ editDebtName: value, error: null }),
+      UpdatedEditDebtAccountId: ({ value }) =>
+        $.evolve({ editDebtAccountId: value, error: null }),
+      UpdatedEditDebtBalance: ({ value }) =>
+        $.evolve({ editDebtBalance: value, error: null }),
+      UpdatedEditDebtApr: ({ value }) =>
+        $.evolve({ editDebtApr: value, error: null }),
+      UpdatedEditDebtMinimum: ({ value }) =>
+        $.evolve({ editDebtMinimum: value, error: null }),
+      UpdatedEditDebtDueDay: ({ value }) =>
+        $.evolve({ editDebtDueDay: value, error: null }),
+
+      SubmittedEditDebt: () => {
+        const id = $.model.editingDebtId;
+        if (id === null) return $.model;
+        const parsed = parseDebtFormFields({
+          name: $.model.editDebtName,
+          accountId: $.model.editDebtAccountId,
+          balance: $.model.editDebtBalance,
+          apr: $.model.editDebtApr,
+          minimum: $.model.editDebtMinimum,
+          dueDay: $.model.editDebtDueDay,
+        });
+        if (!parsed.ok) {
+          return $.evolve({ error: parsed.error });
+        }
+        return $.evolve({ error: null }).run(
+          UpdateDebtCmd.make({
+            id,
+            input: parsed.value,
+          }),
+        );
+      },
+
+      ToggledDebtStatus: ({ debt }) =>
+        $.evolve({ error: null }).run(
+          UpdateDebtCmd.make({
+            id: debt.id,
+            input: {
+              status: debt.status === "active" ? "paid_off" : "active",
+            },
+          }),
+        ),
+
+      UpdatedDebt: ({ debt }) =>
+        $.evolve({
+          debts: $.model.debts.map((d) => (d.id === debt.id ? debt : d)),
+          editingDebtId: null,
+          error: null,
+        }).run(
+          makeLoadPayoffPlanCmd($.model),
+          LoadMonthlyBudget.make({ month: activeBudgetMonth($.model) }),
+        ),
     }),
 
   view: (h, model) => {
@@ -1368,6 +1631,11 @@ export const DentApp = Html.component({
                   .attr("type", "button")
                   .on("click", Message.SwitchedTab({ tab: "budget" }))
                   .children("Budget"),
+                h.button
+                  .class("nav-tab", model.activeTab === "debts" && "active")
+                  .attr("type", "button")
+                  .on("click", Message.SwitchedTab({ tab: "debts" }))
+                  .children("Debts"),
                 h.button
                   .class(
                     "nav-tab",
@@ -1423,7 +1691,9 @@ export const DentApp = Html.component({
                           ? renderImportView(h, model)
                           : model.activeTab === "budget"
                             ? renderBudgetView(h, model)
-                            : renderCategoriesRulesView(h, model),
+                            : model.activeTab === "debts"
+                              ? renderDebtsView(h, model)
+                              : renderCategoriesRulesView(h, model),
                   ),
             ),
     );

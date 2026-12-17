@@ -19,11 +19,16 @@ import {
   CategorizationRule,
   Category,
   CategoryNotFoundError,
+  Cents,
   ConfirmTransferInput,
   CreateAccountInput,
   CreateCategoryInput,
+  CreateDebtInput,
   CreateRuleInput,
   CreateTransactionInput,
+  Debt,
+  DebtAccountAlreadyLinkedError,
+  DebtNotFoundError,
   DuplicateCategoryError,
   HealthResponse,
   ImportCsvInput,
@@ -32,6 +37,8 @@ import {
   InvalidTransferError,
   MonthlyBudget,
   PasskeyCredentialInfo,
+  PayoffPlan,
+  PayoffStrategy,
   RecategorizeTransactionInput,
   RegistrationOptionsResponse,
   RegistrationVerifyInput,
@@ -49,6 +56,7 @@ import {
   UpdateBudgetMonthOverrideInput,
   UpdateBudgetTemplateInput,
   UpdateCategoryInput,
+  UpdateDebtInput,
   UpdateRuleInput,
   UpdateTransactionKindInput,
   ValidationError,
@@ -78,6 +86,10 @@ const ApiInvalidTransferError = InvalidTransferError.pipe(
 );
 const ApiValidationError = ValidationError.pipe(HttpApiSchema.status(400));
 const ApiUnauthorizedError = UnauthorizedError.pipe(HttpApiSchema.status(401));
+const ApiDebtNotFoundError = DebtNotFoundError.pipe(HttpApiSchema.status(404));
+const ApiDebtAccountAlreadyLinkedError = DebtAccountAlreadyLinkedError.pipe(
+  HttpApiSchema.status(409),
+);
 
 export const AccountsGroup = HttpApiGroup.make("accounts")
   .add(
@@ -360,6 +372,49 @@ export const BudgetsGroup = HttpApiGroup.make("budgets")
     }),
   );
 
+export const DebtsGroup = HttpApiGroup.make("debts")
+  .add(
+    HttpApiEndpoint.get("list", "/debts", {
+      success: Schema.Array(Debt),
+    }),
+  )
+  .add(
+    HttpApiEndpoint.post("create", "/debts", {
+      payload: CreateDebtInput,
+      success: Debt.pipe(HttpApiSchema.status(201)),
+      error: [
+        ApiAccountNotFoundError,
+        ApiDebtAccountAlreadyLinkedError,
+        ApiValidationError,
+      ],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.patch("update", "/debts/:id", {
+      params: { id: Schema.String },
+      payload: UpdateDebtInput,
+      success: Debt,
+      error: [
+        ApiDebtNotFoundError,
+        ApiAccountNotFoundError,
+        ApiDebtAccountAlreadyLinkedError,
+        ApiValidationError,
+      ],
+    }),
+  )
+  .add(
+    HttpApiEndpoint.get("payoffPlan", "/payoff/plan", {
+      query: {
+        strategy: Schema.optional(PayoffStrategy),
+        windfallCents: Schema.optional(Cents),
+        month: Schema.optional(Schema.String),
+        monthlySurplusCents: Schema.optional(Cents),
+      },
+      success: PayoffPlan,
+      error: ApiValidationError,
+    }),
+  );
+
 export const DentApi = HttpApi.make("DentApi")
   .add(
     SystemGroup,
@@ -373,5 +428,6 @@ export const DentApi = HttpApi.make("DentApi")
     BackupsGroup,
     ImportsGroup,
     BudgetsGroup,
+    DebtsGroup,
   )
   .prefix("/api");

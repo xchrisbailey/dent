@@ -16,6 +16,7 @@ import {
   type Transaction,
   ValidationError,
 } from "../domain/schemas.ts";
+import { syncLinkedDebtFromAccountWithSql } from "./debtSync.ts";
 import { RuleService } from "./RuleService.ts";
 import {
   ensureAccountExistsWithSql,
@@ -190,6 +191,7 @@ export class ImportService extends Context.Service<
                       updated_at = ${nowIso}
                   WHERE id = ${accountId}
                 `;
+                yield* syncLinkedDebtFromAccountWithSql(sql, accountId, nowIso);
                 yield* detectCandidatesWithSql(sql);
 
                 const insertedJson = JSON.stringify(insertedIds);

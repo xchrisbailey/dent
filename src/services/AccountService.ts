@@ -1,6 +1,7 @@
 import { Clock, Context, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import type { SqlError } from "effect/sql/SqlError";
+import { isLiabilityAccountType } from "../domain/payoff.ts";
 import {
   type Account,
   AccountNotFoundError,
@@ -8,12 +9,16 @@ import {
   type AccountType,
   type CreateAccountInput,
   type UpdateAccountInput,
-  type ValidationError,
+  ValidationError,
 } from "../domain/schemas.ts";
 import {
   validateCents,
   validateNonEmptyText,
 } from "../domain/validation.ts";
+import {
+  hasLinkedDebtWithSql,
+  syncLinkedDebtBalanceWithSql,
+} from "./debtSync.ts";
 
 interface AccountRow {
   readonly id: string;
@@ -106,6 +111,15 @@ export class AccountService extends Context.Service<
                 ? yield* validateNonEmptyText(input.name, "Account name")
                 : existing.name;
             const nextType = input.type ?? existing.type;
+            if (!isLiabilityAccountType(nextType)) {
+              const linked = yield* hasLinkedDebtWithSql(sql, id);
+              if (linked) {
+                return yield* new ValidationError({
+                  message:
+                    "Cannot change Account type to non-liability while linked to a Debt",
+                });
+              }
+            }
             const nextBalanceCents =
               input.balanceCents !== undefined
                 ? yield* validateCents(input.balanceCents, "balanceCents")
@@ -123,6 +137,12 @@ export class AccountService extends Context.Service<
               WHERE id = ${id}
               RETURNING id, name, type, source, balance_cents, created_at, updated_at
             `;
+            yield* syncLinkedDebtBalanceWithSql(
+              sql,
+              id,
+              nextBalanceCents,
+              nowIso,
+            );
             return rowToAccount(rows[0]!);
           }),
         );

@@ -142,6 +142,26 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
       `CREATE UNIQUE INDEX IF NOT EXISTS idx_transactions_account_fingerprint ON transactions(account_id, import_fingerprint) WHERE import_fingerprint IS NOT NULL`,
     ],
   },
+  {
+    id: 7,
+    name: "007_debts_and_payoff",
+    statements: [
+      `CREATE TABLE IF NOT EXISTS debts (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        account_id TEXT NULL UNIQUE REFERENCES accounts(id) ON DELETE SET NULL,
+        balance_cents INTEGER NOT NULL,
+        apr_bps INTEGER NOT NULL,
+        minimum_payment_cents INTEGER NOT NULL,
+        due_day INTEGER NOT NULL CHECK (due_day BETWEEN 1 AND 31),
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'paid_off')),
+        paid_off_at TEXT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS idx_debts_status ON debts(status)`,
+    ],
+  },
 ];
 
 export const runMigrations = Effect.gen(function* () {

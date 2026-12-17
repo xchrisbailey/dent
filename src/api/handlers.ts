@@ -11,6 +11,7 @@ import {
 import { BackupService } from "../services/BackupService.ts";
 import { BudgetService } from "../services/BudgetService.ts";
 import { CategoryService } from "../services/CategoryService.ts";
+import { DebtService } from "../services/DebtService.ts";
 import { ImportService } from "../services/ImportService.ts";
 import { RuleService } from "../services/RuleService.ts";
 import { SettingsService } from "../services/SettingsService.ts";
@@ -402,6 +403,37 @@ export const BudgetsHandlersLive = HttpApiBuilder.group(
           return yield* orDieOnSqlError(
             budgets.updateMonthOverride(params.month, payload),
           );
+        }),
+      ),
+);
+
+export const DebtsHandlersLive = HttpApiBuilder.group(
+  DentApi,
+  "debts",
+  (handlers) =>
+    handlers
+      .handle("list", () =>
+        Effect.gen(function* () {
+          const debts = yield* DebtService;
+          return yield* orDieOnSqlError(debts.list());
+        }),
+      )
+      .handle("create", ({ payload }) =>
+        Effect.gen(function* () {
+          const debts = yield* DebtService;
+          return yield* orDieOnSqlError(debts.create(payload));
+        }),
+      )
+      .handle("update", ({ params, payload }) =>
+        Effect.gen(function* () {
+          const debts = yield* DebtService;
+          return yield* orDieOnSqlError(debts.update(params.id, payload));
+        }),
+      )
+      .handle("payoffPlan", ({ query }) =>
+        Effect.gen(function* () {
+          const debts = yield* DebtService;
+          return yield* orDieOnSqlError(debts.getPayoffPlan(query));
         }),
       ),
 );
