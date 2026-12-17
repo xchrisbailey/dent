@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import { parseUsdToCents } from "../domain/money.ts";
+import { isLiabilityAccountType } from "../domain/payoff.ts";
 import {
   type AccountType,
   BankSyncConfigError,
@@ -109,10 +110,6 @@ function parseTellerCents(
   return Effect.succeed(cents);
 }
 
-function isLiabilityType(type: AccountType): boolean {
-  return type === "credit_card" || type === "loan";
-}
-
 function mapTellerHttpError(
   status: number,
   bodyText: string,
@@ -148,10 +145,7 @@ function mapTellerHttpError(
     });
   }
 
-  return new BankSyncProviderError({
-    message,
-    statusCode: status,
-  });
+  return new BankSyncProviderError({ message });
 }
 
 function makeTellerService(options: TellerProviderOptions) {
@@ -230,7 +224,6 @@ function makeTellerService(options: TellerProviderOptions) {
         catch: () =>
           new BankSyncProviderError({
             message: `Invalid JSON response from Teller (${path})`,
-            statusCode: response.status,
           }),
       });
     });
@@ -292,7 +285,7 @@ function makeTellerService(options: TellerProviderOptions) {
       );
       const rawAmount = raw.ledger ?? raw.available;
       const parsedCents = yield* parseTellerCents(rawAmount, "balance");
-      const balanceCents = isLiabilityType(accountType)
+      const balanceCents = isLiabilityAccountType(accountType)
         ? parsedCents === 0
           ? 0
           : -parsedCents
@@ -300,7 +293,6 @@ function makeTellerService(options: TellerProviderOptions) {
       return {
         providerAccountId,
         balanceCents,
-        asOf: null,
       } satisfies ProviderBalance;
     });
 
@@ -365,14 +357,9 @@ function makeTellerService(options: TellerProviderOptions) {
         if (!fromId) break;
       }
 
-      const nextCursor =
-        collected.find((tx) => !tx.pending)?.providerTxId ??
-        collected[0]?.providerTxId ??
-        null;
-
       return {
         transactions: collected,
-        nextCursor,
+        nextCursor: null,
         hasMore: false,
       } satisfies FetchTransactionsResult;
     });

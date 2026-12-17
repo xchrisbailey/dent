@@ -163,7 +163,7 @@ export function renderTransactionRow(
           ? h.span.class("badge candidate-badge").children("Candidate")
           : "",
         tx.pending
-          ? h.span.class("badge badge-warn").children("Pending")
+          ? h.span.class("badge badge-warning").children("Pending")
           : "",
         tx.categoryUserModified
           ? h.span.class("badge badge-manual").children("Manual")

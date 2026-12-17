@@ -18,6 +18,7 @@ import type {
   Account,
   Debt,
   DebtProgress,
+  MonthlyBudget,
   SpendingSummary,
   Transaction,
   TransactionKind,
@@ -107,7 +108,6 @@ function makeFakeProviderLayer() {
         return {
           providerAccountId,
           balanceCents: state.balances[providerAccountId] ?? 0,
-          asOf: null,
         };
       }),
     fetchTransactions: (_token, providerAccountId, options) =>
@@ -235,6 +235,10 @@ type Act =
       readonly counterpartId: string;
     }
   | {
+      readonly op: "unlinkTransfer";
+      readonly transactionId: string;
+    }
+  | {
       readonly op: "createLinkedDebt";
       readonly ccAccountId: string;
     };
@@ -272,6 +276,7 @@ interface Snap {
   readonly categoryIds: ReadonlyArray<string>;
   readonly transferCandidates: ReadonlyArray<TransferCandidate>;
   readonly summary: SpendingSummary;
+  readonly monthlyBudget: MonthlyBudget;
   readonly debts: ReadonlyArray<Debt>;
   readonly debtProgress: DebtProgress;
 }
@@ -289,6 +294,7 @@ interface State {
 
 type HostServices =
   | AccountService
+  | BudgetService
   | CategoryService
   | DebtService
   | FakeProviderControl
@@ -497,6 +503,28 @@ const dentHost = host<DentAppInstance, Act, HostReply, Snap>({
               ),
             );
         }
+        case "unlinkTransfer": {
+          const before = (yield* txService.listAll()).find(
+            (t) => t.id === action.transactionId,
+          );
+          if (!before || before.linkedTransferId === null) {
+            return { op: "ok" } satisfies HostReply;
+          }
+          const counterpartId = before.linkedTransferId;
+          return yield* transferService
+            .unlinkTransfer(action.transactionId)
+            .pipe(
+              Effect.as({
+                op: "updatedKind",
+                transactionId: action.transactionId,
+                kind: "spending",
+                alsoUnlinkedId: counterpartId,
+              } satisfies HostReply),
+              Effect.catchTag("InvalidTransferError", () =>
+                Effect.succeed({ op: "ok" } satisfies HostReply),
+              ),
+            );
+        }
         case "createLinkedDebt": {
           const existing = yield* debtService.list();
           if (existing.some((d) => d.accountId === action.ccAccountId)) {
@@ -527,6 +555,7 @@ const dentHost = host<DentAppInstance, Act, HostReply, Snap>({
       const clock = yield* Clock.Clock;
       const sql = yield* SqlClient.SqlClient;
       const accountService = yield* AccountService;
+      const budgetService = yield* BudgetService;
       const txService = yield* TransactionService;
       const catService = yield* CategoryService;
       const transferService = yield* TransferService;
@@ -535,11 +564,13 @@ const dentHost = host<DentAppInstance, Act, HostReply, Snap>({
       const today = new Date(yield* clock.currentTimeMillis)
         .toISOString()
         .slice(0, 10);
+      const currentMonth = today.slice(0, 7);
       const accounts = yield* accountService.list();
       const transactions = yield* txService.listAll();
       const categories = yield* catService.list();
       const transferCandidates = yield* transferService.listCandidates();
       const summary = yield* transferService.getSpendingSummary();
+      const monthlyBudget = yield* budgetService.getMonthlyBudget(currentMonth);
       const debts = yield* debtService.list();
       const debtProgress = yield* debtService.getProgress();
       const rawRows = yield* sql<{
@@ -570,6 +601,7 @@ const dentHost = host<DentAppInstance, Act, HostReply, Snap>({
         categoryIds: categories.map((c) => c.id),
         transferCandidates,
         summary,
+        monthlyBudget,
         debts,
         debtProgress,
       } satisfies Snap;
@@ -712,6 +744,13 @@ export default test<Act, State, { dent: typeof dentHost }>({
       );
     }
 
+    const linkedTx = snap.transactions.find((t) => t.linkedTransferId !== null);
+    if (linkedTx) {
+      list.push(
+        choice<Act>({ op: "unlinkTransfer", transactionId: linkedTx.id }, 1),
+      );
+    }
+
     return list;
   },
   act(w, action) {
@@ -842,6 +881,24 @@ export default test<Act, State, { dent: typeof dentHost }>({
     expect(snap.summary.transferCount, "transfer-count-matches").toEqual(
       expectedTransferCount,
     );
+
+    const budgetMonth = snap.monthlyBudget.month;
+    for (const cat of snap.monthlyBudget.categories) {
+      let expectedCatRaw = 0;
+      for (const tx of snap.transactions) {
+        if (
+          tx.date.slice(0, 7) === budgetMonth &&
+          tx.kind === "spending" &&
+          tx.categoryId === cat.categoryId
+        ) {
+          expectedCatRaw += tx.amountCents;
+        }
+      }
+      const expectedCatSpent = expectedCatRaw === 0 ? 0 : -expectedCatRaw;
+      expect(cat.actualSpentCents, "category-spending-excludes-transfers").toEqual(
+        expectedCatSpent,
+      );
+    }
 
     // 6. Linked Debt balance & snapshots monotonic with updates
     const cc = snap.accounts.find((a) => a.type === "credit_card");

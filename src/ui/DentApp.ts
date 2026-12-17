@@ -300,6 +300,14 @@ function refreshAfterTransactionChange<E, R, L>(
   return txCmds.length > 0 ? next.run(...txCmds) : next;
 }
 
+function refreshAfterBankSync<E, R, L>(
+  step: Component.Step<Model, Message, E, R, L>,
+) {
+  return refreshAfterTransactionChange(
+    step.run(LoadSyncStatus.make(), LoadAccounts.make()),
+  );
+}
+
 function inferFormatFromFileName(fileName: string): ImportFormat | null {
   const lower = fileName.trim().toLowerCase();
   if (lower.endsWith(".ofx") || lower.endsWith(".qfx")) return "ofx";
@@ -634,18 +642,16 @@ export const DentApp = Html.component({
         );
       },
 
-      CompletedTellerEnroll: ({ result }) => {
-        const next = $.evolve({
-          busyEnrollTeller: false,
-          manualTellerToken: "",
-          manualTellerInstitution: "",
-          error: null,
-          notice: `Connected ${result.enrollment.institutionName} (${result.accounts.length} account${result.accounts.length === 1 ? "" : "s"}).`,
-        });
-        return refreshAfterTransactionChange(
-          next.run(LoadSyncStatus.make(), LoadAccounts.make()),
-        );
-      },
+      CompletedTellerEnroll: ({ result }) =>
+        refreshAfterBankSync(
+          $.evolve({
+            busyEnrollTeller: false,
+            manualTellerToken: "",
+            manualTellerInstitution: "",
+            error: null,
+            notice: `Connected ${result.enrollment.institutionName} (${result.accounts.length} account${result.accounts.length === 1 ? "" : "s"}).`,
+          }),
+        ),
 
       ClickedSyncAll: () =>
         $.evolve({
@@ -662,22 +668,21 @@ export const DentApp = Html.component({
           (sum, r) => sum + r.addedCount,
           0,
         );
-        const next = $.evolve({
-          syncingAll: false,
-          error:
-            result.failedAccounts > 0
-              ? (firstFailure?.syncError ??
-                `${result.failedAccounts} account(s) failed to sync.`)
-              : null,
-          notice:
-            result.syncedAccounts > 0
-              ? `Synced ${result.syncedAccounts} account${result.syncedAccounts === 1 ? "" : "s"} (${totalAdded} new transaction${totalAdded === 1 ? "" : "s"}).`
-              : result.failedAccounts === 0
-                ? "No synced accounts connected yet."
+        return refreshAfterBankSync(
+          $.evolve({
+            syncingAll: false,
+            error:
+              result.failedAccounts > 0
+                ? (firstFailure?.syncError ??
+                  `${result.failedAccounts} account(s) failed to sync.`)
                 : null,
-        });
-        return refreshAfterTransactionChange(
-          next.run(LoadSyncStatus.make(), LoadAccounts.make()),
+            notice:
+              result.syncedAccounts > 0
+                ? `Synced ${result.syncedAccounts} account${result.syncedAccounts === 1 ? "" : "s"} (${totalAdded} new transaction${totalAdded === 1 ? "" : "s"}).`
+                : result.failedAccounts === 0
+                  ? "No synced accounts connected yet."
+                  : null,
+          }),
         );
       },
 
@@ -688,16 +693,14 @@ export const DentApp = Html.component({
           notice: null,
         }).run(SyncAccountCmd.make({ accountId })),
 
-      CompletedAccountSync: ({ result }) => {
-        const next = $.evolve({
-          syncingAccountId: null,
-          error: null,
-          notice: `Synced account (${result.addedCount} new, ${result.updatedCount} updated).`,
-        });
-        return refreshAfterTransactionChange(
-          next.run(LoadSyncStatus.make(), LoadAccounts.make()),
-        );
-      },
+      CompletedAccountSync: ({ result }) =>
+        refreshAfterBankSync(
+          $.evolve({
+            syncingAccountId: null,
+            error: null,
+            notice: `Synced account (${result.addedCount} new, ${result.updatedCount} updated).`,
+          }),
+        ),
       LoadedAccounts: ({ accounts }) => {
         const currentSelected = $.model.selectedAccountId;
         const stillExists =

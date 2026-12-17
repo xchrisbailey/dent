@@ -251,17 +251,6 @@ body {
   color: var(--text-muted);
 }
 
-.badge-warn {
-  border-color: #d97706;
-  color: #b45309;
-}
-
-.badge-danger {
-  background: var(--danger-bg);
-  border-color: var(--danger-border);
-  color: var(--negative);
-}
-
 .sync-meta,
 .sync-error {
   font-size: 0.85rem;

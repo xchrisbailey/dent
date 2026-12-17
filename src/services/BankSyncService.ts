@@ -77,7 +77,47 @@ interface ExistingTxRow {
 }
 
 const LOOKBACK_DAYS = 7;
+const MAX_SYNC_PAGES = 50;
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+interface SyncWatermarkState {
+  readonly watermarkDate: string | null;
+  readonly providerCursor: string | null;
+}
+
+function parseSyncCursorState(raw: string | null): SyncWatermarkState {
+  if (!raw || raw.trim().length === 0) {
+    return { watermarkDate: null, providerCursor: null };
+  }
+  const trimmed = raw.trim();
+  if (ISO_DATE_RE.test(trimmed)) {
+    return { watermarkDate: trimmed, providerCursor: null };
+  }
+  try {
+    const parsed = JSON.parse(trimmed) as {
+      watermarkDate?: unknown;
+      providerCursor?: unknown;
+    };
+    return {
+      watermarkDate:
+        typeof parsed.watermarkDate === "string" &&
+        ISO_DATE_RE.test(parsed.watermarkDate)
+          ? parsed.watermarkDate
+          : null,
+      providerCursor:
+        typeof parsed.providerCursor === "string" &&
+        parsed.providerCursor.length > 0
+          ? parsed.providerCursor
+          : null,
+    };
+  } catch {
+    return { watermarkDate: null, providerCursor: null };
+  }
+}
+
+function serializeSyncCursorState(state: SyncWatermarkState): string {
+  return JSON.stringify(state);
+}
 
 function shiftIsoDateDays(isoDate: string, deltaDays: number): string {
   const [y, m, d] = isoDate.split("-").map(Number);
@@ -86,13 +126,13 @@ function shiftIsoDateDays(isoDate: string, deltaDays: number): string {
 }
 
 function computeWatermarkFromDate(
-  syncCursor: string | null,
+  watermarkDate: string | null,
   lastSyncedAt: string | null,
   earliestPendingDate: string | null,
 ): string | null {
   const baseDate =
-    syncCursor && ISO_DATE_RE.test(syncCursor)
-      ? syncCursor
+    watermarkDate && ISO_DATE_RE.test(watermarkDate)
+      ? watermarkDate
       : lastSyncedAt && ISO_DATE_RE.test(lastSyncedAt.slice(0, 10))
         ? lastSyncedAt.slice(0, 10)
         : null;
@@ -110,23 +150,18 @@ function computeWatermarkFromDate(
   return lookbackDate;
 }
 
-function computeNextWatermark(
+function computeNextWatermarkDate(
   transactions: ReadonlyArray<ProviderTransaction>,
-  previousCursor: string | null,
+  previousDate: string | null,
   nowDate: string,
 ): string {
-  let latest = previousCursor && ISO_DATE_RE.test(previousCursor)
-    ? previousCursor
-    : "";
+  let latest = previousDate && ISO_DATE_RE.test(previousDate) ? previousDate : "";
   for (const tx of transactions) {
     if (!tx.pending && ISO_DATE_RE.test(tx.date) && tx.date > latest) {
       latest = tx.date;
     }
   }
-  if (latest.length === 0) {
-    return nowDate;
-  }
-  return latest;
+  return latest.length === 0 ? nowDate : latest;
 }
 
 function rowToEnrollment(row: EnrollmentRow): BankEnrollment {
@@ -180,13 +215,14 @@ function dedupIncomingBatch(
   return Array.from(byId.values());
 }
 
-export type BankSyncError =
-  | AccountNotFoundError
+export type EnrollTellerError =
   | EnrollmentExpiredError
   | BankSyncProviderError
   | BankSyncConfigError
   | ValidationError
   | SqlError;
+
+export type BankSyncError = AccountNotFoundError | EnrollTellerError;
 
 export class BankSyncService extends Context.Service<
   BankSyncService,
@@ -194,7 +230,7 @@ export class BankSyncService extends Context.Service<
     readonly getStatus: () => Effect.Effect<SyncStatus, SqlError>;
     readonly enrollTeller: (
       input: EnrollTellerInput,
-    ) => Effect.Effect<EnrollTellerResult, BankSyncError>;
+    ) => Effect.Effect<EnrollTellerResult, EnrollTellerError>;
     readonly syncAccount: (
       accountId: string,
     ) => Effect.Effect<AccountSyncResult, BankSyncError>;
@@ -354,8 +390,9 @@ export class BankSyncService extends Context.Service<
             FROM transactions
             WHERE account_id = ${accountId} AND pending = 1
           `;
+          const prevWatermark = parseSyncCursorState(account.sync_cursor);
           const fromDate = computeWatermarkFromDate(
-            account.sync_cursor,
+            prevWatermark.watermarkDate,
             account.last_synced_at,
             pendingRows[0]?.min_date ?? null,
           );
@@ -366,19 +403,28 @@ export class BankSyncService extends Context.Service<
               accessToken,
               providerAccountId,
             );
-            const txResult = yield* provider.fetchTransactions(
-              accessToken,
-              providerAccountId,
-              { fromDate },
-            );
-            return { balance, txResult };
+            const allTransactions: ProviderTransaction[] = [];
+            let cursor = prevWatermark.providerCursor;
+            for (let page = 0; page < MAX_SYNC_PAGES; page++) {
+              const txPage = yield* provider.fetchTransactions(
+                accessToken,
+                providerAccountId,
+                { fromDate, cursor },
+              );
+              allTransactions.push(...txPage.transactions);
+              cursor = txPage.nextCursor;
+              if (!txPage.hasMore || !cursor) {
+                break;
+              }
+            }
+            return { balance, transactions: allTransactions, nextCursor: cursor };
           }).pipe(
             Effect.tapError((err) =>
               recordSyncFailure(accountId, enrollment.id, err),
             ),
           );
 
-          const dedupedTxs = dedupIncomingBatch(fetched.txResult.transactions);
+          const dedupedTxs = dedupIncomingBatch(fetched.transactions);
 
           return yield* withDbWrite(
             sql.withTransaction(
@@ -477,11 +523,15 @@ export class BankSyncService extends Context.Service<
                   }
                 }
 
-                const nextCursor = computeNextWatermark(
+                const nextWatermarkDate = computeNextWatermarkDate(
                   dedupedTxs,
-                  account.sync_cursor,
+                  prevWatermark.watermarkDate,
                   nowIso.slice(0, 10),
                 );
+                const nextCursor = serializeSyncCursorState({
+                  watermarkDate: nextWatermarkDate,
+                  providerCursor: fetched.nextCursor,
+                });
                 const balanceCents = fetched.balance.balanceCents;
 
                 yield* sql`

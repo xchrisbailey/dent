@@ -37,7 +37,6 @@ import {
   DebtProgress,
   DuplicateCategoryError,
   EnrollmentExpiredError,
-  EnrollmentNotFoundError,
   EnrollTellerInput,
   EnrollTellerResult,
   HealthResponse,
@@ -102,9 +101,6 @@ const ApiUnauthorizedError = UnauthorizedError.pipe(HttpApiSchema.status(401));
 const ApiDebtNotFoundError = DebtNotFoundError.pipe(HttpApiSchema.status(404));
 const ApiDebtAccountAlreadyLinkedError = DebtAccountAlreadyLinkedError.pipe(
   HttpApiSchema.status(409),
-);
-const ApiEnrollmentNotFoundError = EnrollmentNotFoundError.pipe(
-  HttpApiSchema.status(404),
 );
 const ApiEnrollmentExpiredError = EnrollmentExpiredError.pipe(
   HttpApiSchema.status(401),
@@ -488,8 +484,6 @@ export const SyncGroup = HttpApiGroup.make("sync")
       payload: EnrollTellerInput,
       success: EnrollTellerResult.pipe(HttpApiSchema.status(201)),
       error: [
-        ApiAccountNotFoundError,
-        ApiEnrollmentNotFoundError,
         ApiEnrollmentExpiredError,
         ApiBankSyncProviderError,
         ApiBankSyncConfigError,

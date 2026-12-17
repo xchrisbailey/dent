@@ -21,13 +21,13 @@ function renderAccountSyncBadge(
   const status = isSyncing ? "syncing" : syncInfo.syncStatus;
   switch (status) {
     case "syncing":
-      return h.span.class("badge badge-warn").children("Syncing...");
+      return h.span.class("badge badge-warning").children("Syncing...");
     case "ok":
       return h.span.class("badge badge-active").children("Synced");
     case "relink_required":
-      return h.span.class("badge badge-danger").children("Re-link required");
+      return h.span.class("badge badge-error").children("Re-link required");
     case "error":
-      return h.span.class("badge badge-danger").children("Sync error");
+      return h.span.class("badge badge-error").children("Sync error");
     case "idle":
       return h.span.class("badge").children("Ready to sync");
   }

@@ -21,7 +21,6 @@ export interface ProviderBalance {
   readonly providerAccountId: string;
   /** Signed balance in dent Account convention (+ assets, - owed liabilities). */
   readonly balanceCents: number;
-  readonly asOf: string | null;
 }
 
 export interface ProviderTransaction {

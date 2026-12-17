@@ -735,11 +735,6 @@ export const EnrollTellerResult = Schema.Struct({
 });
 export type EnrollTellerResult = typeof EnrollTellerResult.Type;
 
-export class EnrollmentNotFoundError extends Schema.TaggedError<EnrollmentNotFoundError>()(
-  "EnrollmentNotFoundError",
-  { enrollmentId: Schema.String },
-) {}
-
 export class EnrollmentExpiredError extends Schema.TaggedError<EnrollmentExpiredError>()(
   "EnrollmentExpiredError",
   { message: Schema.String },
@@ -747,10 +742,7 @@ export class EnrollmentExpiredError extends Schema.TaggedError<EnrollmentExpired
 
 export class BankSyncProviderError extends Schema.TaggedError<BankSyncProviderError>()(
   "BankSyncProviderError",
-  {
-    message: Schema.String,
-    statusCode: Schema.optional(Schema.Int),
-  },
+  { message: Schema.String },
 ) {}
 
 export class BankSyncConfigError extends Schema.TaggedError<BankSyncConfigError>()(

@@ -445,7 +445,6 @@ describe("BankSyncService & Sync HTTP API integration", () => {
           ? Effect.succeed({
               providerAccountId,
               balanceCents: balances[providerAccountId] ?? 0,
-              asOf: null,
             })
           : Effect.fail(
               new EnrollmentExpiredError({
@@ -757,7 +756,6 @@ describe("BankSyncService & Sync HTTP API integration", () => {
         return Effect.succeed({
           providerAccountId: "p_sched_1",
           balanceCents: 100_000 + fetchCount * 100,
-          asOf: null,
         });
       },
       fetchTransactions: () =>

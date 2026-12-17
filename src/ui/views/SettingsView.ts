@@ -168,9 +168,11 @@ export function renderSettingsView(h: DentView, model: Model) {
         ? h.p.class("muted").children("Loading bank sync status...")
         : h.div.class("bank-sync-settings").children(
             h.p.class("muted").children(
-              tellerConfigured
+              canLaunchConnect
                 ? `Teller environment: ${syncStatus.tellerEnv}. Access tokens are encrypted with AES-256-GCM at rest.`
-                : "Set DENT_ENCRYPTION_KEY, DENT_TELLER_APP_ID, DENT_TELLER_CERT_PATH, and DENT_TELLER_KEY_PATH (0600) to enable live Teller bank sync.",
+                : tellerConfigured
+                  ? `Teller environment: ${syncStatus.tellerEnv}. Set DENT_TELLER_APP_ID to launch Teller Connect from the browser.`
+                  : "Set DENT_ENCRYPTION_KEY, DENT_TELLER_APP_ID, DENT_TELLER_CERT_PATH, and DENT_TELLER_KEY_PATH (0600) to enable live Teller bank sync.",
             ),
 
             h.div.class("row-actions").children(
@@ -199,7 +201,7 @@ export function renderSettingsView(h: DentView, model: Model) {
             ),
 
             enrollments.length === 0
-              ? h.p.class("muted").children("No bank connections yet.")
+              ? h.p.class("muted").children("No synced Accounts enrolled yet.")
               : h.ul.class("item-list").children(
                   ...enrollments.map((enr) =>
                     h.li.class("tx-row").children(
@@ -211,7 +213,7 @@ export function renderSettingsView(h: DentView, model: Model) {
                               "badge",
                               enr.status === "active"
                                 ? "badge-active"
-                                : "badge-danger",
+                                : "badge-error",
                             )
                             .children(
                               enr.status === "active"
