@@ -1849,10 +1849,25 @@ export const DentApp = Html.component({
     return h.div.class("dent-shell").children(
       h.header.class("dent-header").children(
         h.div.class("dent-brand").children(
-          h.h1.class("dent-title").children("dent"),
-          h.p
-            .class("dent-subtitle")
-            .children("Self-hosted budgeting & debt payoff"),
+          h.span
+            .class("dent-mark")
+            .attr("aria-hidden", "true")
+            .children(
+              h.svg
+                .attrs({ viewBox: "0 0 24 24", width: "22", height: "22" })
+                .children(
+                  h.path.attrs({
+                    fill: "currentColor",
+                    d: "M2.5 21.5V12a9.5 9.5 0 0 1 19 0v9.5h-6V12a3.5 3.5 0 0 0-7 0v9.5z",
+                  }),
+                ),
+            ),
+          h.div.class("dent-brand-text").children(
+            h.h1.class("dent-title").children("dent"),
+            h.p
+              .class("dent-subtitle")
+              .children("Self-hosted budgeting & debt payoff"),
+          ),
         ),
         !locked && !model.loadingAuth
           ? h.nav

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="sharp" data-buttons="tonal" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Privacy: dent budgeting and debt payoff software</title>
+<meta name="description" content="How dent stores financial data locally in SQLite and handles bank sync credentials.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#1c1c1c">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<style>
+:root {
+  --p-bg: #1c1c1c; --p-surface: #262626; --p-ink: #f1f1ef; --p-muted: #9a9b96;
+  --p-accent: #8fa68e; --p-accent-ink: #1c1c1c; --p-action: #8fa68e; --p-action-ink: #1c1c1c;
+  --font-display: "Schibsted Grotesk", system-ui, sans-serif;
+  --font-text: "Schibsted Grotesk", system-ui, sans-serif;
+  --display-weight: 400;
+}
+</style>
+</head>
+<body>
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="index.html"><span class="mark" data-mark="arc" aria-hidden="true"></span>dent</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item"><a class="nav__link" href="index.html#dashboard">Dashboard</a></div>
+      <div class="nav__item"><a class="nav__link" href="index.html#features">Features</a></div>
+      <div class="nav__item"><a class="nav__link" href="index.html#strategy">Strategy</a></div>
+      <div class="nav__item"><a class="nav__link" href="index.html#faq">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="index.html#setup">Start your payoff plan</a>
+    </div>
+  </div>
+</header>
+<main id="top">
+  <section class="section" aria-labelledby="privacy-h">
+    <div class="wrap stack-6 measure">
+      <h1 id="privacy-h">Privacy</h1>
+      <p>dent runs on hardware you control. Accounts, transactions, budgets, debts and payoff plans stay in a single local SQLite database file on your machine.</p>
+      <p>When Teller.io bank sync is enabled, access tokens are encrypted at rest with your server key and client certificates stay on disk outside SQLite with 0600 permissions.</p>
+      <p>dent sends no analytics, telemetry or financial records to third-party servers. <a class="link" href="index.html">Return to dent</a></p>
+    </div>
+  </section>
+</main>
+</body>
+</html>

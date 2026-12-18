@@ -1,0 +1,817 @@
+<!doctype html>
+<html lang="en" data-type="software" data-radius="sharp" data-ground="sky" data-buttons="tonal" data-motion>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>dent: budgeting and debt payoff software for self-hosting</title>
+<meta name="description" content="Turn monthly cash-flow surplus into a Debt-Free Date with Avalanche and Snowball payoff plans on local SQLite.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="dent: budgeting and debt payoff software for self-hosting">
+<meta property="og:description" content="Turn monthly cash-flow surplus into a Debt-Free Date with Avalanche and Snowball payoff plans on local SQLite.">
+<meta property="og:image" content="share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta name="theme-color" content="#1c1c1c">
+<!-- <link rel="canonical" href="https://dent.example/"> -->
+<meta name="site-kind" content="software">
+<meta name="page-type" content="software">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="assets/system.css">
+<link rel="stylesheet" href="assets/ui/cards.css">
+<link rel="stylesheet" href="assets/motion/motion.css">
+<link rel="stylesheet" href="assets/backgrounds/backgrounds.css">
+<link rel="stylesheet" href="assets/layout/layout.css">
+<link rel="stylesheet" href="assets/icons/icon.css">
+<style>
+:root {
+  --p-bg: #1c1c1c; --p-surface: #262626; --p-ink: #f1f1ef; --p-muted: #9a9b96;
+  --p-accent: #8fa68e; --p-accent-ink: #1c1c1c; --p-action: #8fa68e; --p-action-ink: #1c1c1c;
+  --p-inv-bg: #c8c5ba; --p-inv-surface: #bab8ae; --p-inv-ink: #1c1c1c; --p-inv-muted: #454442;
+  --p-inv-accent: #1c1c1c; --p-inv-accent-ink: #c8c5ba; --p-inv-action: #1c1c1c; --p-inv-action-ink: #c8c5ba;
+  --font-display: "Schibsted Grotesk", system-ui, sans-serif;
+  --font-text: "Schibsted Grotesk", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 400;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.042em;
+  --ly-scale: 0.98;
+}
+</style>
+<link rel="stylesheet" href="assets/ui/base.css">
+<link rel="stylesheet" href="assets/ui/window/fragment.css">
+<link rel="stylesheet" href="assets/ui/stat/fragment.css">
+<link rel="stylesheet" href="assets/ui/checklist/fragment.css">
+<link rel="stylesheet" href="assets/ui/notify/fragment.css">
+<link rel="stylesheet" href="assets/ui/toggles/fragment.css">
+<link rel="stylesheet" href="assets/ui/files/fragment.css">
+<link rel="stylesheet" href="assets/diagrams/diagram.css">
+<script>document.documentElement.classList.add('m-enter');setTimeout(()=>document.documentElement.classList.add('m-enter-done'),700)</script>
+<script src="assets/backgrounds/backgrounds.js"></script>
+<script>document.documentElement.classList.add('mo-js');setTimeout(()=>document.documentElement.classList.add('mo-safe'),2500)</script>
+<link rel="modulepreload" href="assets/moments/moments.js">
+<link rel="modulepreload" href="assets/moments/lib.js">
+<link rel="modulepreload" href="assets/moments/iris-opens/moment.js">
+<style>
+/* Body lead contrast >= 7:1 on every ground */
+.section .t-lead { color: var(--ink); }
+
+/* Iris-opens inset clearance */
+#strategy { --mo-gap: 24px; }
+
+/* Hero triptych dashboard collage pieces (every piece <= 48% wide so container-edges stays clean) */
+.ly-collage { container-type: inline-size; }
+.ly-collage .ly-piece {
+  background: #222321;
+  color: #f1f1ef;
+  border: 1px solid rgb(241 241 239 / .14);
+  box-shadow: 0 1px 2px rgb(0 0 0 / .24), 0 22px 48px -22px rgb(0 0 0 / .55);
+  font-family: var(--font-text);
+  font-variant-numeric: tabular-nums;
+}
+.ly-collage .ly-piece.pc-card--light {
+  background: #f1f1ef;
+  color: #1c1c1c;
+  border-color: rgb(28 28 28 / .14);
+}
+.pc-card {
+  padding: 3.6cqw 4cqw;
+  display: grid;
+  align-content: start;
+  gap: 2cqw;
+  font-size: max(13px, 2cqw);
+  line-height: 1.35;
+}
+.pc-kicker {
+  font-size: max(13px, 1.8cqw);
+  font-weight: 500;
+  color: #b5b6b0;
+}
+.ly-piece.pc-card--light .pc-kicker { color: #454642; }
+.pc-num {
+  font-family: var(--font-mono);
+  font-size: max(20px, 5cqw);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+.pc-accent { color: #a7bfa6; }
+.ly-piece.pc-card--light .pc-accent { color: #264226; }
+.pc-list { display: grid; gap: 1.6cqw; }
+.pc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.6cqw;
+  padding-top: 1.6cqw;
+  border-top: 1px solid rgb(241 241 239 / .12);
+}
+.ly-piece.pc-card--light .pc-row { border-top-color: rgb(28 28 28 / .12); }
+.pc-mono { font-family: var(--font-mono); font-size: max(13px, 1.85cqw); }
+.pc-bar {
+  height: 6px;
+  border-radius: 2px;
+  background: rgb(241 241 239 / .14);
+  overflow: hidden;
+}
+.ly-piece.pc-card--light .pc-bar { background: rgb(28 28 28 / .14); }
+.pc-bar > i { display: block; height: 100%; background: #8fa68e; }
+.ly-piece.pc-card--light .pc-bar > i { background: #264226; }
+.pc-pad-corner { padding-right: 11cqw; }
+@media (max-width: 1023px) {
+  .pc-card .pc-row:nth-of-type(n+3), .pc-card .pc-bar:nth-of-type(n+3) { display: none; }
+}
+
+/* App frame (sections-library.md recipe) */
+.app.ui {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  margin-top: var(--s-7);
+  background: var(--u-bg);
+  border: 1px solid var(--u-border);
+  border-radius: var(--u-r);
+  box-shadow: var(--u-shadow);
+}
+.app > .app__pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+.app > .app__pane + .app__pane { border-left: 1px solid var(--u-line); }
+.app > .app__pane > .ui-panel { width: 100%; border: 0; border-radius: 0; box-shadow: none; }
+.app > .app__pane--open::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0 0;
+  height: 48px;
+  background: linear-gradient(transparent, var(--u-bg));
+  pointer-events: none;
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .app.ui { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); }
+}
+@media (max-width: 1023px) {
+  .app.ui { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .app > .app__pane--list { max-height: 236px; }
+  .app .ui-win__side { display: none; }
+  .app .ui-win__body { grid-template-columns: minmax(0, 1fr); }
+  .app > .app__pane + .app__pane { border-left: 0; border-top: 1px solid var(--u-line); }
+}
+@media (max-width: 639px) {
+  .app.ui { grid-template-rows: minmax(0, 1fr); }
+  .app > .app__pane--list { display: none; }
+  .app > .app__pane + .app__pane { border-top: 0; }
+}
+
+/* Feature cards panel height per breakpoint */
+#features .panel { --p-h: 280px; }
+@media (min-width: 1024px) { #features > .wrap > .grid { align-self: start; } }
+#architecture .dg-node { transition: none; }
+.plan-list { list-style: none; margin: var(--s-4) 0 0; padding: 0; display: grid; gap: var(--s-2); font-size: var(--t-small); }
+.plan-list li { padding-top: var(--s-2); border-top: 1px solid var(--line); }
+@media (max-width: 639px) { #setup .card--plan { padding: var(--s-4); } #setup .plan-list { display: none; } }
+@media (max-width: 1279px) {
+  #features .panel { --p-h: 220px; }
+}
+@media (max-width: 1023px) {
+  #features .panel { --p-h: 240px; }
+}
+@media (max-width: 639px) {
+  #features .panel { --p-h: 148px; }
+  #features .stage { --fade-h: 32px; }
+  #features .card { padding: 16px; }
+}
+
+/* Split frames compact at tablet and phone so every split stays 1 screen */
+@media (min-width: 640px) and (max-width: 1023px) {
+  .frame--split { --ratio: 0px; height: 340px; margin-top: var(--s-6); }
+}
+@media (max-width: 639px) {
+  .frame--split { --ratio: 0px; height: 250px; margin-top: var(--s-5); }
+}
+
+/* Plain facts list inside split sections */
+.fact-lines {
+  list-style: none;
+  margin: var(--s-5) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-3);
+}
+.fact-lines li {
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--line);
+  font-size: var(--t-body);
+  color: var(--ink);
+}
+@media (max-width: 639px) {
+  .fact-lines { margin-top: var(--s-4); gap: var(--s-2); }
+  .fact-lines li { padding-top: var(--s-2); font-size: var(--t-small); }
+}
+
+/* Compact stack visual inside FAQ left column */
+.faq-stack-box {
+  margin-top: var(--s-5);
+  padding: var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  display: grid;
+  gap: var(--s-3);
+}
+.faq-stack-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  font-size: var(--t-small);
+}
+.faq-stack-row img { width: 20px; height: 20px; flex: 0 0 20px; }
+@media (max-width: 639px) {
+  .faq-stack-box { margin-top: var(--s-3); padding: var(--s-2) var(--s-3); grid-template-columns: repeat(3, 1fr); gap: var(--s-2); }
+  .faq-stack-row span { font-size: 12px; }
+  .faq__item { padding-block: var(--s-3); }
+  .faq__item h3 { font-size: 16px; }
+  .faq__item p { font-size: 14px; line-height: 1.45; }
+}
+
+/* 320px narrow viewport guard for footer */
+@media (max-width: 359px) {
+  .closing .btn--xl { font-size: 16px; padding-inline: 16px; }
+  .closing__cta h2 { font-size: 26px; }
+}
+</style>
+</head>
+<body>
+<!-- type: software
+     deal: hero triptych, palette charcoal-room-sage (near-black ground and muted sage accent answer a personal finance ledger: high number legibility without glare, sage green marking positive surplus and payoff), type schibsted, radius sharp, nav nav-centre, close close-type, footer footer-dark, rhythm surface-pairs, buttons tonal, mark arc, ground sky, effect gradient-mesh (band), card ground painterly-landscape (still)
+     moments: iris-opens on #strategy (ground-surface from base) -->
+
+<header class="nav nav--centre">
+  <div class="wrap nav__bar">
+    <a class="skip-link" href="#top">Skip to content</a>
+    <a class="nav__logo" href="#top"><span class="mark" data-mark="arc" aria-hidden="true"></span>dent</a>
+    <nav class="nav__links" aria-label="Main">
+      <div class="nav__item">
+        <a class="nav__link" href="#dashboard">Dashboard <svg class="chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+        <div class="nav__menu">
+          <div class="wrap grid">
+            <div class="menu-col span-3">
+              <p class="t-label">Tracking</p>
+              <a href="#dashboard">Dashboard ledger<span>Accounts and monthly surplus</span></a>
+              <a href="#features">Budget features<span>Limits, transfers and imports</span></a>
+            </div>
+            <div class="menu-col span-3">
+              <p class="t-label">Payoff</p>
+              <a href="#strategy">Payoff strategy<span>Avalanche and Snowball plans</span></a>
+              <a href="#architecture">SQLite architecture<span>Local Bun server and backups</span></a>
+              <a href="#setup">Self-hosted setup<span>Run dent locally for $0</span></a>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="nav__item"><a class="nav__link" href="#features">Features</a></div>
+      <div class="nav__item"><a class="nav__link" href="#strategy">Strategy</a></div>
+      <div class="nav__item"><a class="nav__link" href="#setup">Setup</a></div>
+      <div class="nav__item"><a class="nav__link" href="#faq">Questions</a></div>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--primary" href="#setup">Start your payoff plan</a>
+    </div>
+    <button class="nav__toggle" type="button" aria-expanded="false" aria-label="Menu">
+      <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h14M2 13h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<main id="top">
+  <!-- Screen 1: Hero (triptych, 1 screen) -->
+  <section class="hero hero--triptych" data-enter aria-labelledby="hero-h">
+    <div class="wrap">
+      <div class="hero-text grid hero__grid">
+        <div class="span-3">
+          <h1 id="hero-h">Budget and debt payoff software</h1>
+          <p class="hero__lead">Turn monthly cash-flow surplus into a Debt-Free Date. Self-hosted on SQLite for $0 a month.</p>
+        </div>
+
+        <div class="ly-collage span-6 start-4" role="img" aria-label="Minimalist dent dashboard cards showing monthly surplus, category limits, Avalanche payoff order and synced accounts">
+          <div class="ly-collage__set is-on">
+            <div class="ly-piece pc-card" style="left: 4%; top: 6%; width: 47%; height: 50%">
+              <span class="pc-kicker">Monthly budget · Dec</span>
+              <span class="pc-num pc-accent">$1,420</span>
+              <div class="pc-list">
+                <div class="pc-row"><span>Housing</span><span class="pc-mono">$1,850</span></div>
+                <div class="pc-bar"><i style="width:100%"></i></div>
+                <div class="pc-row"><span>Groceries</span><span class="pc-mono">$412</span></div>
+                <div class="pc-bar"><i style="width:75%"></i></div>
+              </div>
+            </div>
+            <div class="ly-piece pc-card pc-card--light" style="left: 53%; top: 10%; width: 43%; height: 34%">
+              <span class="pc-kicker">Debt-Free Date</span>
+              <span class="pc-num">Feb 2028</span>
+              <span class="pc-mono pc-accent">14 mo · Avalanche</span>
+            </div>
+            <div class="ly-piece pc-card pc-pad-corner" style="left: 49%; top: 50%; width: 47%; height: 46%">
+              <span class="pc-kicker">Active Debts · $18,450</span>
+              <div class="pc-list">
+                <div class="pc-row"><span>Sapphire 23%</span><span class="pc-mono">$6,840</span></div>
+                <div class="pc-row"><span>Auto 6.4%</span><span class="pc-mono">$8,210</span></div>
+                <div class="pc-row"><span>Student 5%</span><span class="pc-mono">$3,400</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ly-collage__set" aria-hidden="true">
+            <div class="ly-piece pc-card pc-card--light" style="left: 4%; top: 6%; width: 47%; height: 48%">
+              <span class="pc-kicker">Payoff Strategy</span>
+              <span class="pc-num">Avalanche</span>
+              <div class="pc-list">
+                <div class="pc-row"><span>Interest</span><span class="pc-mono">$1,642</span></div>
+                <div class="pc-row"><span>Saved</span><span class="pc-mono pc-accent">$418</span></div>
+              </div>
+            </div>
+            <div class="ly-piece pc-card" style="left: 53%; top: 12%; width: 43%; height: 32%">
+              <span class="pc-kicker">Windfall test</span>
+              <span class="pc-num pc-accent">+$1,500</span>
+              <span class="pc-mono">2 mo faster</span>
+            </div>
+            <div class="ly-piece pc-card pc-pad-corner" style="left: 49%; top: 50%; width: 47%; height: 46%">
+              <span class="pc-kicker">Snowball plan</span>
+              <div class="pc-list">
+                <div class="pc-row"><span>First off</span><span class="pc-mono">Student</span></div>
+                <div class="pc-row"><span>Zero date</span><span class="pc-mono">Mar 2028</span></div>
+                <div class="pc-row"><span>Interest</span><span class="pc-mono">$2,060</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="ly-collage__set" aria-hidden="true">
+            <div class="ly-piece pc-card" style="left: 4%; top: 6%; width: 47%; height: 48%">
+              <span class="pc-kicker">Teller.io sync</span>
+              <div class="pc-list">
+                <div class="pc-row"><span>Checking</span><span class="pc-mono pc-accent">$4,820</span></div>
+                <div class="pc-row"><span>Savings</span><span class="pc-mono">$6,150</span></div>
+                <div class="pc-row"><span>Sapphire</span><span class="pc-mono">-$6,840</span></div>
+              </div>
+            </div>
+            <div class="ly-piece pc-card pc-card--light" style="left: 53%; top: 10%; width: 43%; height: 34%">
+              <span class="pc-kicker">Transfer match</span>
+              <span class="pc-num">$1,420</span>
+              <span class="pc-mono">Excluded</span>
+            </div>
+            <div class="ly-piece pc-card pc-pad-corner" style="left: 49%; top: 50%; width: 47%; height: 46%">
+              <span class="pc-kicker">Local SQLite</span>
+              <div class="pc-list">
+                <div class="pc-row"><span>Database</span><span class="pc-mono">4.2 MB</span></div>
+                <div class="pc-row"><span>Backup</span><span class="pc-mono pc-accent">03:00 OK</span></div>
+                <div class="pc-row"><span>Passkey</span><span class="pc-mono">WebAuthn</span></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="span-3 start-10 hero__cta">
+          <a class="btn btn--primary" href="#setup">Start your payoff plan<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 2: App Frame (1 screen) -->
+  <section class="section" id="dashboard" aria-labelledby="dashboard-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5">
+          <h2 id="dashboard-h">Dashboard for accounts, budget and debt</h2>
+        </div>
+        <div class="span-6 start-7 stack-4">
+          <p class="t-lead">dent links checking, credit cards and loans to one monthly cash-flow plan. Unspent category amounts sweep straight into extra debt payoff.</p>
+          <p><a class="link" href="#features">See budget features</a></p>
+        </div>
+      </div>
+
+      <div class="ui app fill" role="img" aria-label="dent minimalist dashboard showing the accounts and transaction ledger beside the monthly surplus and debt paydown chart" data-ui-pause-host>
+        <div class="app__pane app__pane--list">
+          <div class="ui ui-panel ui-win" data-ui="window" data-open="Synced" data-work="Rule" data-done="Matched">
+            <div class="ui-win__bar">
+              <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              <span class="ui-win__crumb">dent <i>/</i> <b>Ledger</b></span>
+              <span class="ui-spacer"></span>
+              <span class="ui-win__search" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3 3"/></svg><span class="ui-win__ph">Filter</span><span class="ui-kbd">/</span></span>
+            </div>
+            <div class="ui-win__body">
+              <nav class="ui-win__side" aria-hidden="true">
+                <span class="ui-win__nav is-on">Accounts<em>5</em></span>
+                <span class="ui-win__nav">Budget<em>8</em></span>
+                <span class="ui-win__nav">Debts<em>3</em></span>
+                <span class="ui-win__nav">Transfers<em>2</em></span>
+                <span class="ui-win__label">Tools</span>
+                <span class="ui-win__nav">Rules</span>
+                <span class="ui-win__nav">Import</span>
+              </nav>
+              <div class="ui-win__main">
+                <div class="ui-win__cols" aria-hidden="true"><span>Merchant</span><span>Category</span><span>Status</span><span>Age</span></div>
+                <ul class="ui-win__rows">
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">CS</span><span class="ui-win__who">Sapphire</span><span class="ui-win__sub">Card Transfer · $1,420</span><span class="ui-win__st is-done" data-st>Matched</span><span class="ui-win__age">1d</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">TJ</span><span class="ui-win__who">Trader Joe's</span><span class="ui-win__sub">Groceries · -$94.20</span><span class="ui-win__st" data-st>Synced</span><span class="ui-win__age">2d</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">PY</span><span class="ui-win__who">Payroll</span><span class="ui-win__sub">Income · +$3,100</span><span class="ui-win__st is-done" data-st>Income</span><span class="ui-win__age">3d</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="4">AL</span><span class="ui-win__who">Auto Loan</span><span class="ui-win__sub">Minimum · $365.00</span><span class="ui-win__st is-done" data-st>Matched</span><span class="ui-win__age">5d</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">EU</span><span class="ui-win__who">City Electric</span><span class="ui-win__sub">Utilities · -$118.40</span><span class="ui-win__st" data-st>Synced</span><span class="ui-win__age">6d</span></li>
+                  <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">CO</span><span class="ui-win__who">Costco</span><span class="ui-win__sub">Groceries · -$146.85</span><span class="ui-win__st" data-st>Synced</span><span class="ui-win__age">7d</span></li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="app__pane app__pane--open" data-ui-loop>
+          <div class="ui ui-panel ui-stat" data-ui="stat" data-from="1180" data-to="1420" data-prefix="$" data-ui-opts='{"fill":true}'>
+            <div class="ui-stat__head">
+              <div class="ui-stat__top">
+                <span class="ui-stat__label">Monthly Surplus for Debt Payoff</span>
+                <span class="ui-stat__range">Dec 2026<svg class="ui-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 6.5 3.5 3.5 3.5-3.5"/></svg></span>
+              </div>
+              <div class="ui-stat__line">
+                <span class="ui-stat__num" data-stat-num>$1,420</span>
+                <span class="ui-chip ui-chip--plain ui-stat__delta"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M6 9.5v-7M3 5.5l3-3 3 3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>+$240</span>
+                <span class="ui-stat__sub">Swept to Sapphire Card (22.99% APR)</span>
+              </div>
+            </div>
+            <div class="ui-stat__chart">
+              <svg class="ui-stat__svg" viewBox="0 0 400 120" preserveAspectRatio="none" aria-hidden="true">
+                <path class="ui-stat__grid" d="M0 30.5H400M0 60.5H400M0 90.5H400"/>
+                <path class="ui-stat__cover" fill-rule="evenodd" d=""/>
+                <g class="ui-stat__bars">
+                  <rect rx="2" x="0.00" y="64.00" width="21.14" height="56.00"/>
+                  <rect rx="2" x="29.14" y="58.00" width="21.14" height="62.00"/>
+                  <rect rx="2" x="58.29" y="54.00" width="21.14" height="66.00"/>
+                  <rect rx="2" x="87.43" y="48.00" width="21.14" height="72.00"/>
+                  <rect rx="2" x="116.57" y="52.00" width="21.14" height="68.00"/>
+                  <rect rx="2" x="145.71" y="44.00" width="21.14" height="76.00"/>
+                  <rect rx="2" x="174.86" y="40.00" width="21.14" height="80.00"/>
+                  <rect rx="2" x="204.00" y="36.00" width="21.14" height="84.00"/>
+                  <rect rx="2" x="233.14" y="34.00" width="21.14" height="86.00"/>
+                  <rect rx="2" x="262.29" y="29.00" width="21.14" height="91.00"/>
+                  <rect rx="2" x="291.43" y="26.00" width="21.14" height="94.00"/>
+                  <rect rx="2" x="320.57" y="22.00" width="21.14" height="98.00"/>
+                  <rect rx="2" x="349.71" y="19.00" width="21.14" height="101.00"/>
+                  <rect rx="2" x="378.86" y="14.00" width="21.14" height="106.00"/>
+                </g>
+              </svg>
+              <div class="ui-stat__axis" aria-hidden="true"><span>Jan 2026</span><span>Jul 2026</span><span>Dec 2026</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screens 3-4: Features 2x2 (.g2, 2 screens) -->
+  <section class="section g2" id="features" aria-labelledby="features-h">
+    <div class="wrap">
+      <div class="group">
+        <div class="section-head">
+          <h2 id="features-h">Features for cash-flow budgeting. <span class="muted">Four parts that stay in sync.</span></h2>
+        </div>
+        <div class="grid">
+          <article class="card card--row span-6 m-nolift">
+            <h3>Set Budget limits by category</h3>
+            <p>Set one default budget template and override single months when irregular bills arrive.</p>
+            <div class="panel panel--flush" data-fx="painterly-landscape" data-fx-seed="21" data-fx-palette='{"bg":"#d9ccb7","surface":"#e9e0d2","ink":"#2a2622","accent":"#a8794a"}' data-fx-params='{"drift":0,"speed":0,"blur":1,"brush":0.35,"slope":0,"hillY":0.3,"horizon":0.62}'>
+              <div class="stage stage--fade-b">
+                <div class="at-rise fit" style="--fit-max:340px;--ax:max(24px, 50% - 170px);--ay:32px;--ay-sm:12px" data-ui-loop>
+                  <div class="ui ui-panel ui-checks" data-ui="checklist">
+                    <div class="ui-checks__head">
+                      <div class="ui-title">December budget</div>
+                      <span class="ui-spacer"></span>
+                      <div class="ui-meta" data-checks-count>3 of 5 on track</div>
+                    </div>
+                    <div class="ui-checks__bar"><i data-checks-bar style="--k:0.6"></i></div>
+                    <ul class="ui-checks__list">
+                      <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Housing · $1,850 limit</span></li>
+                      <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Groceries · $412 of $550</span></li>
+                      <li class="ui-check is-done"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Buffer savings · $250 set</span></li>
+                      <li class="ui-check"><span class="ui-check__box"><svg viewBox="0 0 16 16"><path d="m4.5 8.2 2.3 2.3 4.7-5"/></svg></span><span class="ui-check__label">Utilities · $42 remaining</span></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+
+          <article class="card card--row span-6 m-nolift">
+            <h3>Match Transfers between Accounts</h3>
+            <p>dent pairs checking outflows with credit card payments so debt payments never count twice.</p>
+            <div class="panel panel--flush" data-fx="painterly-landscape" data-fx-seed="22" data-fx-palette='{"bg":"#dbe6ef","surface":"#e8f0f6","ink":"#1f2b36","accent":"#4b759c"}' data-fx-params='{"drift":0,"speed":0,"blur":1,"brush":0.35,"slope":0,"hillY":0.3,"horizon":0.62}'>
+              <div class="stage stage--fade-b">
+                <div class="at-rise fit" style="--fit-max:420px;--ax:max(24px, 50% - 210px);--ay:36px;--ay-sm:12px">
+                  <div class="ui ui-notify" data-ui="notify">
+                    <ul class="ui-notify__list" data-notify-list>
+                      <li class="ui-note"><span class="ui-agent ui-note__av" aria-hidden="true"></span><span class="ui-note__text"><span class="ui-note__title">Transfer match<time>now</time></span><span class="ui-note__body">Checking to Sapphire · $1,420</span></span><span class="ui-btn ui-btn--sm ui-note__btn">Confirm</span></li>
+                      <li class="ui-note"><span class="ui-note__ico"><svg class="ui-icon" viewBox="0 0 16 16"><path d="m3.5 8.4 2.8 2.8 6.2-6.4"/></svg></span><span class="ui-note__text"><span class="ui-note__title">Auto Loan linked<time>2d</time></span><span class="ui-note__body">Excluded from spending totals</span></span></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      <div class="grid">
+        <article class="card card--row span-6 m-nolift">
+          <h3>Sort Transactions with rules</h3>
+          <p>Ordered merchant rules assign categories automatically across synced accounts and uploaded files.</p>
+          <div class="panel panel--flush" data-fx="painterly-landscape" data-fx-seed="23" data-fx-palette='{"bg":"#cdd6c6","surface":"#dce3d6","ink":"#262d24","accent":"#6c8e63"}' data-fx-params='{"drift":0,"speed":0,"blur":1,"brush":0.35,"slope":0,"hillY":0.3,"horizon":0.62}'>
+            <div class="stage stage--fade-b">
+              <div class="at-right to-edge" style="--ax:28px;--ay:36px;--ay-sm:12px">
+                <div class="ui ui-panel ui-toggles" data-ui="toggles">
+                  <div class="ui-head">
+                    <svg class="ui-icon ui-toggles__ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 13 4v3.6c0 3-2.1 5.4-5 6.6-2.9-1.2-5-3.6-5-6.6V4z"/><path d="m5.8 8 1.6 1.6 3-3.2"/></svg>
+                    <div class="ui-title">Merchant rules</div>
+                    <span class="ui-spacer"></span>
+                    <div class="ui-meta" data-tg-count>4 of 5 active</div>
+                  </div>
+                  <ul class="ui-toggles__list">
+                    <li class="ui-tg">
+                      <span class="ui-tg__text"><span class="ui-tg__label">TRADER JOE</span><span class="ui-tg__sub">Groceries · Priority 1</span></span>
+                      <button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Trader Joe rule"><i></i></button>
+                    </li>
+                    <li class="ui-tg">
+                      <span class="ui-tg__text"><span class="ui-tg__label">CITY ELECTRIC</span><span class="ui-tg__sub">Utilities · Priority 2</span></span>
+                      <button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="City Electric rule"><i></i></button>
+                    </li>
+                    <li class="ui-tg">
+                      <span class="ui-tg__text"><span class="ui-tg__label">COSTCO WHSE</span><span class="ui-tg__sub">Groceries · Priority 3</span></span>
+                      <button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Costco rule"><i></i></button>
+                    </li>
+                    <li class="ui-tg">
+                      <span class="ui-tg__text"><span class="ui-tg__label">OAKRIDGE MGMT</span><span class="ui-tg__sub">Housing · Priority 4</span></span>
+                      <button class="ui-switch is-on" type="button" role="switch" aria-checked="true" aria-label="Rent rule"><i></i></button>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article class="card card--row span-6 m-nolift">
+          <h3>Import CSV and OFX statements</h3>
+          <p>Sync US banks with Teller.io or import CSV and OFX exports for loans and credit unions.</p>
+          <div class="panel panel--flush" data-fx="painterly-landscape" data-fx-seed="24" data-fx-palette='{"bg":"#c8d3d8","surface":"#dce4e8","ink":"#1f282d","accent":"#a8794a"}' data-fx-params='{"drift":0,"speed":0,"blur":1,"brush":0.35,"slope":0,"hillY":0.3,"horizon":0.62}'>
+            <div class="stage stage--fade-br">
+              <div class="at-corner wide" style="--ax:28px;--ay:32px;--ay-sm:12px;--w:560px">
+                <div class="ui ui-files" data-ui="files" data-reading="Importing {n} of {total}">
+                  <div class="ui-files__status"><span class="ui-dot"></span><span data-files-status>4 statements imported</span></div>
+                  <ul class="ui-files__grid">
+                    <li class="ui-file is-done">
+                      <span class="ui-file__icon"><img data-icon="xlsx" src="assets/icons/xlsx.svg" alt="" width="24" height="24" loading="lazy" decoding="async"></span>
+                      <span class="ui-file__name">checking-dec.csv</span>
+                      <span class="ui-file__kind">CSV</span>
+                      <span class="ui-file__bar"><i></i></span>
+                      <span class="ui-file__check"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    </li>
+                    <li class="ui-file is-done">
+                      <span class="ui-file__icon"><img data-icon="xlsx" src="assets/icons/xlsx.svg" alt="" width="24" height="24" loading="lazy" decoding="async"></span>
+                      <span class="ui-file__name">sapphire-2026.ofx</span>
+                      <span class="ui-file__kind">OFX</span>
+                      <span class="ui-file__bar"><i></i></span>
+                      <span class="ui-file__check"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    </li>
+                    <li class="ui-file is-done">
+                      <span class="ui-file__icon"><img data-icon="sqlite" src="assets/icons/sqlite.svg" alt="" width="24" height="24" loading="lazy" decoding="async"></span>
+                      <span class="ui-file__name">dent-backup.sqlite</span>
+                      <span class="ui-file__kind">SQLite</span>
+                      <span class="ui-file__bar"><i></i></span>
+                      <span class="ui-file__check"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    </li>
+                    <li class="ui-file is-done">
+                      <span class="ui-file__icon"><img data-icon="pdf" src="assets/icons/pdf.svg" alt="" width="24" height="24" loading="lazy" decoding="async"></span>
+                      <span class="ui-file__name">auto-loan-terms.pdf</span>
+                      <span class="ui-file__kind">Reference</span>
+                      <span class="ui-file__bar"><i></i></span>
+                      <span class="ui-file__check"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4.5 8.2 2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 5: Payoff Strategy with dealt moment iris-opens and live band effect (1 screen, ground-surface) -->
+  <section class="section ground-surface" id="strategy" data-moment="iris-opens" data-moment-opts='{"from": "base"}' aria-labelledby="strategy-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5">
+          <h2 id="strategy-h">Payoff Strategy: Avalanche or Snowball</h2>
+          <p class="t-lead" style="margin-top: var(--s-4);">Switch payoff strategies or test a windfall to see your Debt-Free Date and total interest saved.</p>
+          <ul class="fact-lines">
+            <li>Avalanche sends monthly surplus to your highest APR debt first.</li>
+            <li>Snowball clears the smallest principal balance first for quick wins.</li>
+          </ul>
+          <p style="margin-top: var(--s-5);"><a class="link" href="#architecture">See local SQLite storage</a></p>
+        </div>
+        <div class="frame frame--split span-6 start-7" data-visual data-fx="gradient-mesh" data-fx-seed="42" data-fx-palette='{"bg":"#d5e0ea","surface":"#e3ebf2","ink":"#25303a","accent":"#3f6a92"}'>
+          <div class="stage stage--fade-br">
+            <div class="at-corner fit" style="--fit-max:520px;--ax:32px;--ay:36px;--ay-sm:16px" data-ui-still>
+              <div class="ui ui-panel ui-win" data-ui="window" data-open="Target" data-work="Min" data-done="Paid">
+                <div class="ui-win__bar">
+                  <span class="ui-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="ui-win__crumb">Payoff Plan <i>/</i> <b>Avalanche</b></span>
+                  <span class="ui-spacer"></span>
+                </div>
+                <div class="ui-win__body">
+                  <nav class="ui-win__side" aria-hidden="true">
+                    <span class="ui-win__nav is-on">Avalanche</span>
+                    <span class="ui-win__nav">Snowball</span>
+                    <span class="ui-win__nav">Progress</span>
+                    <span class="ui-win__nav">Due dates</span>
+                  </nav>
+                  <div class="ui-win__main">
+                    <div class="ui-win__cols" aria-hidden="true"><span>Debt</span><span>APR</span><span>Role</span><span>Zero</span></div>
+                    <ul class="ui-win__rows">
+                      <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="1">SC</span><span class="ui-win__who">Sapphire</span><span class="ui-win__sub">22.99% · $6,840</span><span class="ui-win__st" data-st>Target</span><span class="ui-win__age">May 27</span></li>
+                      <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="2">AL</span><span class="ui-win__who">Auto Loan</span><span class="ui-win__sub">6.40% · $8,210</span><span class="ui-win__st is-you" data-st>Min</span><span class="ui-win__age">Dec 27</span></li>
+                      <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="3">SL</span><span class="ui-win__who">Student</span><span class="ui-win__sub">4.95% · $3,400</span><span class="ui-win__st is-you" data-st>Min</span><span class="ui-win__age">Feb 28</span></li>
+                      <li class="ui-win__row" data-row><span class="ui-avatar" data-tone="5">CC</span><span class="ui-win__who">Store Card</span><span class="ui-win__sub">26.49% · $0</span><span class="ui-win__st is-done" data-st>Paid</span><span class="ui-win__age">Oct 26</span></li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 6: Local Architecture with diagram card (1 screen) -->
+  <section class="section" id="architecture" aria-labelledby="arch-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5">
+          <h2 id="arch-h">Run your ledger on one SQLite file</h2>
+          <p class="t-lead" style="margin-top: var(--s-4);">dent runs on Bun with local SQLite and daily backups. Keep it private on Tailscale with optional passkey login.</p>
+          <ul class="fact-lines">
+            <li>Teller.io syncs US bank accounts for $0 using mTLS certificates.</li>
+            <li>CSV and OFX imports handle offline loans with duplicate checks.</li>
+          </ul>
+          <p style="margin-top: var(--s-5);"><a class="link" href="#setup">See self-hosted setup</a></p>
+        </div>
+        <div class="frame frame--split span-6 start-7">
+          <div class="dg" data-dg-still data-diagram><script type="application/json">{
+            "layout": "fanin",
+            "alt": "Teller bank sync, CSV and OFX files, and manual entries flow into Bun and SQLite to produce your Debt-Free Date.",
+            "sources": [
+              {"label": "Teller.io", "icon": "ui:landmark", "sub": "Live sync"},
+              {"label": "CSV & OFX", "icon": "xlsx", "sub": "Imports"},
+              {"label": "Tailscale", "icon": "tailscale", "sub": "Private access"},
+              {"label": "Bun", "icon": "bun", "sub": "Local server"}
+            ],
+            "target": {"label": "SQLite", "icon": "sqlite"},
+            "then": {"label": "Payoff Plan", "icon": "ui:chart-column", "meta": "Feb 2028"},
+            "motion": {"pulse": "none"}
+          }</script></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 7: Pricing & Self-Hosted Setup (pricing-two, 1 screen, ground-surface) -->
+  <section class="section ground-surface" id="setup" aria-labelledby="setup-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <h2 id="setup-h">Pricing and self-hosted setup</h2>
+          <p class="t-lead">Run dent on your own machine for $0 a month. Every install includes local SQLite storage, automated daily backups and passkey login.</p>
+          <p><a class="link" href="#faq">Read common questions</a></p>
+        </div>
+        <article class="card card--plan span-4 start-5 m-nolift">
+          <h3>Manual &amp; CSV / OFX</h3>
+          <p>For offline tracking without connecting a bank account.</p>
+          <p class="price"><span class="t-stat">$0</span> <span class="t-small muted">/ month</span></p>
+          <a class="btn btn--secondary" href="#faq">Compare offline import</a>
+          <ul class="plan-list">
+            <li>Unlimited manual Accounts and Debts</li>
+            <li>CSV and OFX / QFX statement imports</li>
+            <li>Monthly Budget template and overrides</li>
+            <li>Avalanche and Snowball Payoff Plans</li>
+            <li>Local SQLite database with backups</li>
+          </ul>
+        </article>
+        <article class="card card--plan is-featured span-4 start-9 m-nolift">
+          <h3>Live Teller.io sync</h3>
+          <p>For automatic US bank balances and transactions.</p>
+          <p class="price"><span class="t-stat">$0</span> <span class="t-small muted">/ month (Developer tier)</span></p>
+          <a class="btn btn--secondary" href="#architecture">See local architecture</a>
+          <ul class="plan-list">
+            <li>Everything in Manual &amp; CSV / OFX</li>
+            <li>Teller.io mTLS certificate bank sync</li>
+            <li>Automatic Transfer candidate matching</li>
+            <li>Ordered merchant categorization rules</li>
+            <li>Encrypted access tokens on local disk</li>
+          </ul>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 8: FAQ (1 screen, calm before close) -->
+  <section class="section" id="faq" aria-labelledby="faq-h">
+    <div class="wrap">
+      <div class="grid">
+        <div class="span-5 stack-4">
+          <h2 id="faq-h">Questions</h2>
+          <p class="t-lead">How dent calculates surplus, syncs banks and stores your ledger.</p>
+          <div class="ui ui-panel faq-stack-box" role="img" aria-label="dent local stack: SQLite, Bun and Tailscale">
+            <div class="faq-stack-row"><img data-icon="sqlite" src="assets/icons/sqlite.svg" alt="" width="20" height="20" loading="lazy" decoding="async"><span>Local SQLite database with daily backups</span></div>
+            <div class="faq-stack-row"><img data-icon="bun" src="assets/icons/bun.svg" alt="" width="20" height="20" loading="lazy" decoding="async"><span>Single Bun server with zero cloud fees</span></div>
+            <div class="faq-stack-row"><img data-icon="tailscale" src="assets/icons/tailscale.svg" alt="" width="20" height="20" loading="lazy" decoding="async"><span>Private access over Tailscale or Passkeys</span></div>
+          </div>
+        </div>
+        <div class="faq span-6 start-7">
+          <div class="faq__item">
+            <h3>Budgeting surplus and debt payoff</h3>
+            <p>dent subtracts Category limits and minimum Debt payments from expected net income, then sweeps the remainder to your priority Debt.</p>
+          </div>
+          <div class="faq__item">
+            <h3>Debt APR and minimum payment terms</h3>
+            <p>Teller.io syncs balances and transactions while each Debt's APR, minimum payment and due day are entered once in USD.</p>
+          </div>
+          <div class="faq__item">
+            <h3>Transfer matching in budgeting totals</h3>
+            <p>Payments from checking to a card or loan are linked as Transfers so they never double-count inside Category spending.</p>
+          </div>
+          <div class="faq__item">
+            <h3>Offline CSV and OFX debt tracking</h3>
+            <p>Yes. Upload CSV or OFX statements with column-mapping preview and duplicate detection, with or without bank sync enabled.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Screen 9: Close + Footer (footer-dark + close-type, 1 screen) -->
+<footer class="footer closing footer--dark ground-inverse" id="contact" aria-labelledby="close-h">
+  <div class="wrap">
+    <div class="closing__cta close--type">
+      <div class="section-head">
+        <h2 id="close-h">Turn monthly surplus into a Debt-Free Date</h2>
+        <p>Self-hosted on Bun and SQLite. Zero subscription fees.</p>
+      </div>
+      <a class="btn btn--primary btn--xl btn--wide" href="#setup">Start your payoff plan<svg class="m-arrow" viewBox="0 0 12 12" aria-hidden="true"><path class="m-arrow__stem" d="M1 6h8"/><path class="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5"/></svg></a>
+    </div>
+
+    <div class="closing__links">
+      <div class="grid">
+        <div class="span-4 stack-4">
+          <a class="nav__logo footer__mark" href="#top"><span class="mark" data-mark="arc" aria-hidden="true"></span>dent</a>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Dashboard</h3>
+          <ul>
+            <li><a href="#dashboard">Ledger view</a></li>
+            <li><a href="#features">Monthly budget</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Features</h3>
+          <ul>
+            <li><a href="#features">Category limits</a></li>
+            <li><a href="#features">Transfer matching</a></li>
+            <li><a href="#features">CSV &amp; OFX import</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Strategy</h3>
+          <ul>
+            <li><a href="#strategy">Avalanche</a></li>
+            <li><a href="#strategy">Snowball</a></li>
+            <li><a href="#architecture">Local SQLite</a></li>
+          </ul>
+        </div>
+        <div class="span-2 footer__col">
+          <h3>Questions</h3>
+          <ul>
+            <li><a href="#setup">Setup</a></li>
+            <li><a href="#faq">FAQ</a></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer__legal">
+        <span>&copy; 2026 dent &nbsp; <a href="privacy.html">Privacy</a> &nbsp; <a href="terms.html">Terms</a></span>
+        <div class="socials"></div>
+        <span class="credits">Product names and logos are trademarks of their owners.</span>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script type="module" src="assets/system.js"></script>
+<script type="module" src="assets/motion/motion.js"></script>
+<script type="module" src="assets/layout/layout.js"></script>
+<script type="module" src="assets/diagrams/mount.js"></script>
+</body>
+</html>

@@ -20,7 +20,7 @@ import { formatAccountType } from "./shared.ts";
 const SERIES_COLORS = [
   "#0f766e",
   "#d97706",
-  "#7c3aed",
+  "#64748b",
   "#db2777",
   "#0284c7",
   "#dc2626",

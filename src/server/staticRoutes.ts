@@ -8,7 +8,12 @@ export const SHELL_HTML = `<!doctype html>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>dent — Budgeting &amp; Debt Payoff</title>
+    <title>dent: Budgeting &amp; Debt Payoff</title>
+    <meta name="theme-color" content="#1c1c1c" />
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%231c1c1c'/%3E%3Cpath fill='%238fa68e' d='M4.5 19.5V12a7.5 7.5 0 0 1 15 0v7.5h-4.7V12a2.8 2.8 0 0 0-5.6 0v7.5z'/%3E%3C/svg%3E" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400..600&family=JetBrains+Mono:wght@400..500&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
